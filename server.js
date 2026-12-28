@@ -948,6 +948,9 @@ const kioskCss = `body{display:flex;flex-direction:column;justify-content:flex-s
 #status{min-height:56px;font-family:var(--serif);font-size:1.12rem;font-weight:600;padding:12px 10px 6px}
 .success{color:var(--sage-soft)}.error{color:var(--burgundy-soft)}
 #pending{margin:6px 0 0;font-size:.82rem;color:var(--brass)}
+.kiosk-footer{margin-top:10px;padding-top:10px;border-top:1px solid var(--brass-line-soft);display:flex;justify-content:center}
+.sound-toggle{font-size:.76rem;letter-spacing:.08em;padding:5px 12px;border-radius:999px}
+.sound-toggle[aria-pressed="false"]{color:var(--muted);border-color:var(--brass-line-soft)}
 @media(max-width:460px){.kiosk .candle{display:none}.kiosk .sprite svg{width:84px;height:96px}}`;
 
 app.get("/kiosk", (req, res) => page(res, "Monaguillo Kiosk", `${header("kiosk", true)}
@@ -958,10 +961,84 @@ app.get("/kiosk", (req, res) => page(res, "Monaguillo Kiosk", `${header("kiosk",
     <div id="status" role="status"></div>
     <button id="undo" class="btn-ghost" hidden>Not me? Undo</button>
     <p id="pending"></p>
+    <div class="kiosk-footer"><button type="button" id="soundBtn" class="btn-ghost btn-sm sound-toggle" aria-pressed="false">Sound: Off</button></div>
   </div>
 </div>`, `
-const QUEUE="monaguillo.queue";
+const QUEUE="monaguillo.queue",SOUND_KEY="monaguillo.soundMuted";
 let pin="",busy=false,statusTimer,idleTimer,lastId=null,memory=[];
+let audioCtx=null,noiseBuf=null,soundMuted=true,audioUnlocked=false;
+function readSoundMuted(){
+  try{
+    const v=localStorage.getItem(SOUND_KEY);
+    if(v==="true")return true;
+    if(v==="false")return false;
+  }catch{}
+  return prefersReduced();
+}
+function syncSoundBtn(){
+  const b=$("soundBtn");if(!b)return;
+  b.textContent=soundMuted?"Sound: Off":"Sound: On";
+  b.setAttribute("aria-pressed",String(!soundMuted));
+}
+function unlockAudio(){
+  audioUnlocked=true;
+  if(soundMuted)return;
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    if(!audioCtx)audioCtx=new AC();
+    if(audioCtx.state==="suspended"){const p=audioCtx.resume();if(p&&p.catch)p.catch(()=>{});}
+  }catch{}
+}
+function getNoiseBuf(ctx){
+  if(noiseBuf)return noiseBuf;
+  const len=Math.floor(ctx.sampleRate*0.08);
+  const buf=ctx.createBuffer(1,len,ctx.sampleRate);
+  const ch=buf.getChannelData(0);
+  for(let i=0;i<len;i++)ch[i]=Math.random()*2-1;
+  noiseBuf=buf;return buf;
+}
+function tone(ctx,type,f0,f1,t,dur,peak,atk,cutoff){
+  const o=ctx.createOscillator(),g=ctx.createGain();
+  o.type=type;o.frequency.setValueAtTime(f0,t);
+  if(f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.linearRampToValueAtTime(peak,t+atk);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  if(cutoff){
+    const fl=ctx.createBiquadFilter();fl.type="lowpass";fl.frequency.setValueAtTime(cutoff,t);
+    o.connect(fl);fl.connect(g);
+  }else{o.connect(g);}
+  g.connect(ctx.destination);
+  o.start(t);o.stop(t+dur+0.02);
+}
+function playSound(kind){
+  if(soundMuted||!audioUnlocked||!audioCtx)return;
+  try{
+    if(audioCtx.state==="suspended"){const p=audioCtx.resume();if(p&&p.catch)p.catch(()=>{});}
+    const ctx=audioCtx,t=ctx.currentTime+0.002;
+    if(kind==="tap"){
+      const src=ctx.createBufferSource(),bp=ctx.createBiquadFilter(),ng=ctx.createGain();
+      src.buffer=getNoiseBuf(ctx);bp.type="bandpass";bp.frequency.setValueAtTime(620,t);bp.Q.setValueAtTime(2.8,t);
+      ng.gain.setValueAtTime(0.0001,t);ng.gain.linearRampToValueAtTime(0.045,t+0.002);ng.gain.exponentialRampToValueAtTime(0.0001,t+0.032);
+      src.connect(bp);bp.connect(ng);ng.connect(ctx.destination);src.start(t);src.stop(t+0.045);
+      tone(ctx,"triangle",195,140,t,0.038,0.032,0.002,520);
+    }else if(kind==="celebrate"){
+      tone(ctx,"sine",659.25,659.25,t,0.85,0.085,0.008);
+      tone(ctx,"sine",987.77,987.77,t,0.48,0.022,0.008);
+      tone(ctx,"sine",1318.5,1318.5,t,0.62,0.032,0.008);
+      tone(ctx,"sine",1975.5,1975.5,t,0.26,0.009,0.006);
+    }else if(kind==="cooldown"){
+      tone(ctx,"triangle",210,175,t,0.075,0.06,0.004,480);
+      tone(ctx,"triangle",185,150,t+0.11,0.085,0.05,0.004,420);
+    }else if(kind==="error"){
+      tone(ctx,"sine",135,68,t,0.15,0.095,0.006,280);
+    }else if(kind==="undo"){
+      tone(ctx,"triangle",440,260,t,0.09,0.05,0.032,700);
+      tone(ctx,"triangle",240,170,t+0.08,0.045,0.025,0.004,500);
+    }
+  }catch{}
+}
 const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
 function readQueue(){try{return JSON.parse(localStorage.getItem(QUEUE))||memory;}catch{return memory;}}
 function writeQueue(q){memory=q;try{localStorage.setItem(QUEUE,JSON.stringify(q));}catch{}
@@ -987,6 +1064,8 @@ function show(msg,cls,state,undoable){clearStatus();$("status").textContent=msg;
 function needPair(){$("pair").hidden=false;$("main").hidden=true;}
 function press(d,btnEl){
   if(busy)return;
+  unlockAudio();
+  if(d!=="GO")playSound("tap");
   if(btnEl&&A&&!prefersReduced()){A.remove(btnEl);A.animate(btnEl,{scale:[1,0.9,1],duration:170,ease:"outBack(1.8)"});}
   clearStatus();
   let popIdx;
@@ -994,18 +1073,19 @@ function press(d,btnEl){
   render(popIdx);clearTimeout(idleTimer);idleTimer=setTimeout(()=>{pin="";render();},10000);
 }
 async function submit(){
-  if(pin.length!==4)return show("Enter 4 digits.","error","shake");
+  if(pin.length!==4){playSound("error");return show("Enter 4 digits.","error","shake");}
   const item={pin,request_id:newId()},at=new Date().toISOString();
   busy=true;pin="";render();document.querySelectorAll("#pad button").forEach(b=>b.disabled=true);
   try{
     const d=await api("/api/punch","POST",item);
     lastId=item.request_id;
+    playSound("celebrate");
     show("Welcome, "+d.server.first_name+"! +1.0 hr ("+d.totalHours+"h, "+d.tier.name+")","success","celebrate",true);
   }catch(e){
-    if(e.status===401){needPair();show("Pair this device first.","error","shake");}
-    else if(!e.status||e.status>=500){writeQueue([...readQueue(),{...item,queued_at:at}]);
+    if(e.status===401){playSound("error");needPair();show("Pair this device first.","error","shake");}
+    else if(!e.status||e.status>=500){playSound("error");writeQueue([...readQueue(),{...item,queued_at:at}]);
       show("No connection. Saved; it will be checked and sent later.","error","idle");}
-    else show(e.message,"error",e.status===409?"cooldown":"shake");
+    else{playSound(e.status===409?"cooldown":"error");show(e.message,"error",e.status===409?"cooldown":"shake");}
   }finally{busy=false;document.querySelectorAll("#pad button").forEach(b=>b.disabled=false);}
 }
 let flushing=false;
@@ -1019,10 +1099,12 @@ async function flush(){
   flushing=false;
 }
 for(const d of ["1","2","3","4","5","6","7","8","9","CLR","0","GO"]){const cls=d==="GO"?"key-go":d==="CLR"?"key-clr":"";const b=h("button",{textContent:d,className:cls});b.onclick=()=>press(d,b);$("pad").append(b);}
-$("undo").onclick=async()=>{try{await api("/api/punch/undo","POST",{request_id:lastId});show("Undone.","success","idle");}
-  catch(e){show(e.message,"error","shake");}};
-$("pairBtn").onclick=async()=>{try{await api("/api/kiosk/pair","POST",{key:$("key").value});$("key").value="";
-  $("pair").hidden=true;$("main").hidden=false;show("Paired.","success","idle");flush();}catch(e){show(e.message,"error","shake");}};
+$("soundBtn").onclick=()=>{soundMuted=!soundMuted;try{localStorage.setItem(SOUND_KEY,String(soundMuted));}catch{}syncSoundBtn();if(!soundMuted){unlockAudio();playSound("tap");}};
+$("undo").onclick=async()=>{unlockAudio();try{await api("/api/punch/undo","POST",{request_id:lastId});playSound("undo");show("Undone.","success","idle");}
+  catch(e){playSound("error");show(e.message,"error","shake");}};
+$("pairBtn").onclick=async()=>{unlockAudio();try{await api("/api/kiosk/pair","POST",{key:$("key").value});$("key").value="";
+  $("pair").hidden=true;$("main").hidden=false;playSound("tap");show("Paired.","success","idle");flush();}catch(e){playSound("error");show(e.message,"error","shake");}};
+soundMuted=readSoundMuted();syncSoundBtn();
 writeQueue(readQueue());render();playSprites("idle");flush();api("/api/kiosk/status").catch(e=>{if(e.status===401)needPair();});setInterval(flush,20000);addEventListener("online",flush);`, kioskCss, true));
 
 app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `${header("admin")}
