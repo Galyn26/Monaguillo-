@@ -451,26 +451,325 @@ function loadSprite(name) {
 const monaSvg = loadSprite("mona");
 const guilloSvg = loadSprite("guillo");
 
-const mascots = `<div class="mascots" aria-label="Mona and Guillo altar server sprites">
-  <div class="sprite" data-sprite="mona" data-state="idle">${monaSvg}<span>Mona</span></div>
-  <div class="sprite" data-sprite="guillo" data-state="idle">${guilloSvg}<span>Guillo</span></div>
+const emblemSvg = `<svg class="emblem" viewBox="0 0 36 42" width="32" height="38" aria-hidden="true">
+  <path d="M4 39 V19 Q4 5 18 2 Q32 5 32 19 V39 Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+  <path d="M8 36 V20 Q8 9.5 18 7 Q28 9.5 28 20 V36" fill="none" stroke="currentColor" stroke-width="0.9" opacity="0.55"/>
+  <path d="M18 13 v16 M12.5 18.5 h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="18" cy="18.5" r="1.4" fill="#f3d999"/>
+</svg>`;
+
+const stageArchSvg = `<svg class="stage-arch" viewBox="0 0 420 210" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M14 206 V108 Q14 28 210 6 Q406 28 406 108 V206" fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.34"/>
+  <path d="M26 206 V112 Q26 42 210 20 Q394 42 394 112 V206" fill="none" stroke="currentColor" stroke-width="0.8" opacity="0.22" stroke-dasharray="3 5"/>
+  <path d="M210 6 l3.5 7 -3.5 7 -3.5 -7 z" fill="currentColor" opacity="0.45"/>
+</svg>`;
+
+const candleMarkup = (side) => `<div class="candle candle-${side}" aria-hidden="true">
+  <div class="candle-flame">
+    <svg viewBox="0 0 24 38" width="22" height="34">
+      <circle cx="12" cy="22" r="11" fill="#f5b84b" opacity="0.22"/>
+      <path d="M12 3 C18 13 20 22 12 31 C4 22 6 13 12 3 Z" fill="#f5be58"/>
+      <path d="M12 11 C15.2 17 16 22 12 28 C8 22 8.8 17 12 11 Z" fill="#fff4cf"/>
+    </svg>
+  </div>
+  <div class="candle-wick"></div>
+  <div class="candle-wax"></div>
+  <div class="candle-cup"></div>
+  <div class="candle-stem"></div>
+  <div class="candle-base"></div>
 </div>`;
 
-const css = `*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;padding:20px}
-.wrap{max-width:1050px;margin:0 auto}.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin-bottom:16px;overflow-x:auto}
-a{color:#fbbf24}.mascots{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}.sprite{display:flex;flex-direction:column;align-items:center;gap:4px;background:#111827;border:1px solid #374151;border-radius:16px;padding:8px 14px 6px;font-size:12px;font-weight:600;color:#e2e8f0;transition:border-color .25s ease,box-shadow .25s ease}
-.sprite svg{width:56px;height:56px;display:block;overflow:visible}
-.sprite[data-state="celebrate"]{border-color:#eab308;box-shadow:0 0 18px rgba(234,179,8,.35)}
-.sprite[data-state="cooldown"]{border-color:#f87171;box-shadow:0 0 14px rgba(248,113,113,.22)}
+const header = (active, compact = false) => `<header class="sacristy-header${compact ? " compact" : ""}">
+  <a class="brand" href="/">
+    ${emblemSvg}
+    <span class="brand-text">
+      <span class="brand-title">Monaguillo</span>
+      <span class="brand-sub">Sacristy Hub</span>
+    </span>
+  </a>
+  <nav class="sacristy-nav" aria-label="Primary navigation">
+    <a href="/"${active === "board" ? ' aria-current="page"' : ""}>Board</a>
+    <a href="/kiosk"${active === "kiosk" ? ' aria-current="page"' : ""}>Kiosk</a>
+    <a href="/admin"${active === "admin" ? ' aria-current="page"' : ""}>Admin</a>
+  </nav>
+</header>`;
+
+const mascots = `<div class="sacristy-stage" data-state="idle" aria-label="Mona and Guillo altar server portrait stage">
+  ${stageArchSvg}
+  ${candleMarkup("left")}
+  <div class="mascots">
+    <div class="sprite" data-sprite="mona" data-state="idle">
+      <div class="sprite-niche">${monaSvg}</div>
+      <span class="sprite-plate">Mona</span>
+    </div>
+    <div class="sprite" data-sprite="guillo" data-state="idle">
+      <div class="sprite-niche">${guilloSvg}</div>
+      <span class="sprite-plate">Guillo</span>
+    </div>
+  </div>
+  ${candleMarkup("right")}
+</div>`;
+
+const css = `:root{
+  --bg:#14100d;
+  --bg-deep:#0d0a08;
+  --surface:rgba(33,26,21,.92);
+  --surface-strong:rgba(24,19,15,.96);
+  --surface-inset:rgba(12,9,7,.72);
+  --brass:#d4af63;
+  --brass-bright:#f3d999;
+  --brass-dim:#9f7a38;
+  --brass-line:rgba(212,175,99,.28);
+  --brass-line-soft:rgba(212,175,99,.15);
+  --ivory:#f5ede0;
+  --parchment:#d6c7ad;
+  --muted:#9f8f76;
+  --burgundy:#7a2936;
+  --burgundy-bright:#b4495a;
+  --burgundy-soft:#f3c4cb;
+  --sage:#2d4f3d;
+  --sage-soft:#cdebd6;
+  --serif:"Palatino Linotype","Book Antiqua",Palatino,"Iowan Old Style","URW Palladio L",Georgia,serif;
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--bg-deep)}
+body{
+  margin:0;min-height:100dvh;color:var(--ivory);font-family:var(--sans);font-size:15px;line-height:1.48;
+  background:
+    radial-gradient(64% 48% at 50% -6%,rgba(212,163,76,.19),rgba(212,163,76,.04) 48%,transparent 76%),
+    radial-gradient(45% 42% at 12% 28%,rgba(148,79,40,.11),transparent 72%),
+    radial-gradient(45% 42% at 88% 30%,rgba(122,41,54,.12),transparent 72%),
+    radial-gradient(85% 65% at 50% 108%,rgba(10,7,6,.95),transparent 65%),
+    radial-gradient(rgba(243,217,153,.04) 1px,transparent 1px),
+    linear-gradient(180deg,#1a1410 0%,var(--bg) 52%,var(--bg-deep) 100%);
+  background-size:100% 100%,100% 100%,100% 100%,100% 100%,22px 22px,100% 100%;
+  padding:18px 20px 36px;
+}
+a{color:var(--brass-bright);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+h1,h2,h3,legend{font-family:var(--serif);font-weight:600;letter-spacing:.015em;color:var(--ivory);margin:0}
+h1{font-size:clamp(1.65rem,3vw,2.2rem);line-height:1.15}
+h2{font-size:1.3rem;margin-bottom:12px}
+h3{font-size:1.16rem;margin-bottom:12px}
+.wrap{max-width:1060px;margin:0 auto}
+
+/* Header */
+.sacristy-header{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding:10px 4px 16px;margin:0 auto 20px;max-width:1060px;
+  border-bottom:1px solid var(--brass-line);position:relative;
+}
+.sacristy-header::after{
+  content:"";position:absolute;left:50%;bottom:-4px;width:7px;height:7px;transform:translateX(-50%) rotate(45deg);
+  background:var(--bg);border:1px solid var(--brass);
+}
+.sacristy-header.compact{padding:6px 4px 12px;margin-bottom:14px}
+.brand{display:inline-flex;align-items:center;gap:11px;color:var(--ivory);text-decoration:none}
+.brand:hover{text-decoration:none}
+.emblem{color:var(--brass);flex-shrink:0;filter:drop-shadow(0 0 10px rgba(212,175,99,.25))}
+.brand-text{display:flex;flex-direction:column;line-height:1.08}
+.brand-title{font-family:var(--serif);font-size:1.35rem;font-weight:600;letter-spacing:.03em;color:var(--ivory)}
+.brand-sub{font-size:.66rem;text-transform:uppercase;letter-spacing:.22em;color:var(--brass);margin-top:2px}
+.sacristy-nav{display:inline-flex;align-items:center;gap:6px}
+.sacristy-nav a{
+  font-size:.78rem;text-transform:uppercase;letter-spacing:.14em;color:var(--parchment);
+  padding:6px 12px;border-radius:999px;border:1px solid transparent;transition:all .2s ease;
+}
+.sacristy-nav a:hover{color:var(--brass-bright);border-color:var(--brass-line-soft);background:rgba(212,175,99,.07);text-decoration:none}
+.sacristy-nav a[aria-current="page"]{
+  color:var(--brass-bright);border-color:var(--brass-line);
+  background:linear-gradient(180deg,rgba(212,175,99,.16),rgba(212,175,99,.06));
+}
+
+/* Surfaces & Editorial Dividers */
+.card{
+  background:linear-gradient(180deg,rgba(38,30,24,.9),rgba(22,17,14,.95));
+  border:1px solid var(--brass-line);border-radius:14px;padding:20px 22px;margin-bottom:18px;overflow-x:auto;
+  box-shadow:0 16px 34px rgba(0,0,0,.38),inset 0 1px 0 rgba(245,233,200,.08);
+  position:relative;
+}
+.card-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--brass-line-soft)}
+.card-head h2,.card-head h3{margin:0}
+.kicker{font-size:.7rem;text-transform:uppercase;letter-spacing:.18em;color:var(--brass);font-weight:600}
+.muted{color:var(--muted);font-size:.86rem}
+.rule{display:flex;align-items:center;justify-content:center;gap:10px;margin:10px auto 18px;max-width:260px;color:var(--brass)}
+.rule::before,.rule::after{content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,var(--brass-line),transparent)}
+.hero-intro{text-align:center;margin:2px auto 16px;max-width:620px}
+.hero-intro p{margin:6px 0 0;color:var(--parchment);font-size:.94rem}
+
+/* Arched Lectern Portrait Stage */
+.sacristy-stage{
+  position:relative;display:flex;align-items:flex-end;justify-content:center;gap:14px;
+  max-width:520px;margin:0 auto 20px;padding:24px 20px 18px;
+  border-radius:180px 180px 18px 18px / 96px 96px 18px 18px;
+  background:
+    radial-gradient(65% 58% at 50% 42%,rgba(232,188,92,.14),rgba(130,78,34,.05) 58%,transparent 80%),
+    linear-gradient(180deg,rgba(42,33,25,.92) 0%,rgba(23,18,14,.97) 100%);
+  border:1px solid rgba(212,175,99,.34);
+  box-shadow:0 18px 42px rgba(0,0,0,.46),inset 0 1px 0 rgba(245,233,200,.12),inset 0 -18px 28px rgba(0,0,0,.35);
+  transition:border-color .35s ease,box-shadow .35s ease;
+}
+.sacristy-stage[data-state="celebrate"]{
+  border-color:rgba(243,217,153,.78);
+  box-shadow:0 18px 48px rgba(0,0,0,.46),0 0 38px rgba(212,175,99,.28),inset 0 0 32px rgba(243,217,153,.11);
+}
+.sacristy-stage[data-state="cooldown"],.sacristy-stage[data-state="shake"]{
+  border-color:rgba(180,73,90,.55);
+  box-shadow:0 18px 42px rgba(0,0,0,.48),0 0 26px rgba(122,41,54,.28),inset 0 0 24px rgba(122,41,54,.16);
+}
+.stage-arch{position:absolute;inset:0;width:100%;height:100%;color:var(--brass);pointer-events:none}
+.mascots{position:relative;z-index:2;display:flex;gap:14px;align-items:flex-end;justify-content:center}
+.sprite{
+  display:flex;flex-direction:column;align-items:center;
+  transition:border-color .3s ease,box-shadow .3s ease,transform .3s ease;
+}
+.sprite-niche{
+  position:relative;padding:10px 8px 0;
+  border-radius:78px 78px 8px 8px;
+  background:
+    radial-gradient(75% 65% at 50% 42%,rgba(243,217,153,.12),transparent 72%),
+    linear-gradient(180deg,rgba(19,14,11,.85),rgba(28,22,17,.94));
+  border:1px solid var(--brass-line);
+  box-shadow:inset 0 4px 12px rgba(0,0,0,.45),0 6px 14px rgba(0,0,0,.35);
+  overflow:visible;
+}
+.sprite[data-state="celebrate"] .sprite-niche{
+  border-color:var(--brass-bright);
+  box-shadow:0 0 24px rgba(212,175,99,.38),inset 0 0 18px rgba(243,217,153,.16);
+}
+.sprite[data-state="cooldown"] .sprite-niche,.sprite[data-state="shake"] .sprite-niche{
+  border-color:rgba(180,73,90,.62);
+  box-shadow:0 0 18px rgba(122,41,54,.3),inset 0 4px 12px rgba(0,0,0,.5);
+}
+.sprite svg{width:106px;height:122px;display:block;overflow:visible}
+.sprite-plate{
+  margin-top:-1px;min-width:96px;text-align:center;padding:3px 12px;
+  font-family:var(--serif);font-size:.8rem;letter-spacing:.08em;color:var(--brass-bright);
+  background:linear-gradient(180deg,#2d2219,#1a1410);
+  border:1px solid var(--brass-line);border-radius:4px;
+  box-shadow:0 3px 8px rgba(0,0,0,.38);
+}
 .sprite svg .head{transform-box:fill-box;transform-origin:50% 80%}
 .sprite svg .arms{transform-box:fill-box;transform-origin:50% 20%}
 .sprite svg .body{transform-box:fill-box;transform-origin:50% 100%}
 .sprite svg .halo-glow{transform-box:fill-box;transform-origin:50% 50%}
 .sprite svg .arm-left{transform-box:fill-box;transform-origin:75% 25%}
 .sprite svg .arm-right{transform-box:fill-box;transform-origin:25% 25%}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid #334155}
-input,select,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#f8fafc;margin:3px}
-button{background:#eab308;color:#0f172a;font-weight:700;border:0;cursor:pointer;touch-action:manipulation}.badge{padding:3px 9px;border-radius:999px;color:#0f172a;font-weight:700;font-size:12px}
+
+/* Flanking Brass Candles */
+.candle{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding-bottom:6px;flex-shrink:0}
+.candle-flame{transform-origin:50% 85%;margin-bottom:-7px;filter:drop-shadow(0 0 8px rgba(245,190,88,.65))}
+.candle-flame svg{display:block;width:22px;height:34px}
+.candle-wick{width:1.6px;height:5px;background:#241c17;border-radius:1px}
+.candle-wax{
+  width:11px;height:44px;border-radius:2px 2px 1px 1px;
+  background:linear-gradient(90deg,#d8ccb5 0%,#fbf5e7 46%,#cbbba0 100%);
+  box-shadow:inset 0 2px 4px rgba(180,120,40,.18);
+}
+.candle-cup{
+  width:20px;height:5px;border-radius:0 0 5px 5px;
+  background:linear-gradient(90deg,#7c5b24,#e3be72 50%,#7c5b24);
+  border-top:1px solid rgba(255,244,207,.5);
+}
+.candle-stem{width:5px;height:18px;background:linear-gradient(90deg,#6e4e1c,#d9b465 52%,#6e4e1c)}
+.candle-base{width:24px;height:6px;border-radius:50% 50% 3px 3px;background:linear-gradient(90deg,#6e4e1c,#e3be72 50%,#6e4e1c);box-shadow:0 3px 6px rgba(0,0,0,.5)}
+
+/* Tables & Tabular Numerals */
+table{width:100%;border-collapse:collapse;font-size:.92rem;font-variant-numeric:tabular-nums}
+th{
+  text-align:left;padding:9px 10px;border-bottom:1px solid var(--brass-line);
+  font-size:.69rem;text-transform:uppercase;letter-spacing:.15em;color:var(--brass);font-weight:600;
+}
+td{text-align:left;padding:10px;border-bottom:1px solid rgba(212,175,99,.11);color:var(--ivory);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:rgba(212,175,99,.045)}
+.num{font-variant-numeric:tabular-nums}
+.rank-cell{font-family:var(--serif);font-size:1.08rem;color:var(--brass-bright);width:48px}
+.hours-cell{font-family:var(--serif);font-weight:600;color:var(--ivory);white-space:nowrap}
+
+/* Badges & Notes */
+.badge{
+  display:inline-block;padding:3px 10px;border-radius:999px;color:#140f0b;
+  font-weight:700;font-size:.72rem;letter-spacing:.03em;box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+}
+.empty-note{
+  text-align:center;padding:24px 16px;color:var(--parchment);font-family:var(--serif);font-style:italic;
+  background:rgba(16,12,9,.45);border:1px dashed var(--brass-line);border-radius:10px;
+}
+.bday-list{list-style:none;padding:0;margin:0}
+.bday-list li{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 4px;border-bottom:1px solid rgba(212,175,99,.12);color:var(--ivory);font-variant-numeric:tabular-nums;
+}
+.bday-list li:last-child{border-bottom:0}
+.bday-list li.empty-item{display:block;border-bottom:0;padding:0}
+.status-line{text-align:center;min-height:22px;color:var(--burgundy-soft);font-size:.88rem;margin:0 0 10px}
+
+/* Board two-column layout */
+.board-grid{display:grid;grid-template-columns:1.55fr 1fr;gap:18px;align-items:start}
+@media(max-width:780px){.board-grid{grid-template-columns:1fr}.candle{display:none}.sacristy-stage{padding:18px 14px 14px}.sprite svg{width:92px;height:106px}}
+
+/* Forms & Buttons */
+input,select,button{
+  font:inherit;font-size:.92rem;padding:9px 12px;border-radius:8px;
+  border:1px solid var(--brass-line);background:var(--surface-inset);color:var(--ivory);margin:0;
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+}
+input::placeholder{color:var(--muted)}
+input:focus,select:focus,button:focus-visible{outline:none;border-color:var(--brass-bright);box-shadow:0 0 0 2px rgba(212,175,99,.22)}
+input:disabled{opacity:.48;cursor:not-allowed}
+button{
+  background:linear-gradient(180deg,#e0be72,#b78b3b);color:#17110c;font-weight:700;
+  border:1px solid rgba(243,217,153,.5);cursor:pointer;touch-action:manipulation;
+  box-shadow:0 3px 10px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,248,220,.45);
+}
+button:hover:not(:disabled){background:linear-gradient(180deg,#edd08a,#c79947)}
+button.btn-ghost{
+  background:rgba(36,28,22,.82);color:var(--parchment);border:1px solid var(--brass-line);box-shadow:none;font-weight:600;
+}
+button.btn-ghost:hover:not(:disabled){border-color:var(--brass-bright);color:var(--ivory);background:rgba(52,40,31,.9)}
+button.btn-danger{
+  background:linear-gradient(180deg,rgba(122,41,54,.85),rgba(84,27,36,.95));
+  color:var(--burgundy-soft);border:1px solid rgba(180,73,90,.55);box-shadow:none;font-weight:600;
+}
+button.btn-danger:hover:not(:disabled){background:linear-gradient(180deg,rgba(148,51,67,.92),rgba(104,33,44,.98));color:#fff}
+button.btn-sm{padding:6px 10px;font-size:.8rem}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Admin Layout */
+.login-card{max-width:420px;margin:34px auto;text-align:center;padding:28px 26px}
+.login-card p{color:var(--parchment);margin:6px 0 18px;font-size:.9rem}
+.login-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.login-row input{flex:1;min-width:190px}
+.form-sections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+@media(max-width:860px){.form-sections{grid-template-columns:1fr}}
+fieldset.form-group{
+  margin:0;padding:14px 14px 12px;border:1px solid var(--brass-line-soft);border-radius:10px;
+  background:rgba(16,12,9,.46);display:flex;flex-direction:column;gap:10px;min-width:0;
+}
+fieldset.form-group legend{
+  padding:0 7px;font-size:.76rem;text-transform:uppercase;letter-spacing:.16em;color:var(--brass);font-family:var(--sans);font-weight:700;
+}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:.75rem;color:var(--parchment);letter-spacing:.03em}
+.consent-list{display:flex;flex-direction:column;gap:8px;margin-top:4px;padding-top:8px;border-top:1px solid var(--brass-line-soft)}
+label.check{display:flex;align-items:flex-start;gap:8px;font-size:.83rem;color:var(--parchment);cursor:pointer;line-height:1.35}
+label.check input{margin-top:2px;accent-color:var(--brass);padding:0}
+.form-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.toolbar.manual{padding:10px 12px;border-radius:10px;background:rgba(16,12,9,.42);border:1px solid var(--brass-line-soft);margin-bottom:14px}
+.toolbar input[type="date"]{min-width:138px}
+.toolbar input[type="number"]{width:92px}
+.toolbar input#mnote{flex:1;min-width:150px}
+.log-table input{width:100%;padding:6px 8px;font-size:.85rem}
+.log-table input[type="number"]{width:76px}
+.pin-pill{font-family:var(--serif);font-variant-numeric:tabular-nums;letter-spacing:.12em;color:var(--brass-bright);background:rgba(212,175,99,.1);padding:2px 8px;border-radius:6px;border:1px solid var(--brass-line-soft)}
+.admin-footer{display:flex;justify-content:flex-end;margin-top:6px}
+.rejected-list{list-style:none;padding:0;margin:0}
+.rejected-list li{padding:8px 4px;border-bottom:1px solid rgba(212,175,99,.12);font-size:.86rem;color:var(--parchment);font-variant-numeric:tabular-nums}
+.rejected-list li:last-child{border-bottom:0}
+.rejected-list li.empty-item{border-bottom:0;padding:0}
 [hidden]{display:none!important}`;
 
 // Shared Anime.js mascot animation helpers (respects prefers-reduced-motion).
@@ -480,13 +779,13 @@ let spriteAnims=[],spriteState="";
 function stopSprites(){
   spriteAnims.forEach(a=>{try{a.pause();}catch{}});
   spriteAnims=[];
-  const parts=document.querySelectorAll(".sprite svg,.sprite svg .head,.sprite svg .arms,.sprite svg .arm-left,.sprite svg .arm-right,.sprite svg .body,.sprite svg .halo-glow");
+  const parts=document.querySelectorAll(".sprite svg,.sprite svg .head,.sprite svg .arms,.sprite svg .arm-left,.sprite svg .arm-right,.sprite svg .body,.sprite svg .halo-glow,.candle-flame");
   if(A){A.remove(parts);A.set(parts,{translateX:0,translateY:0,rotate:0,scale:1,scaleX:1,scaleY:1});}
 }
 function playSprites(state){
   if(state==="idle"&&spriteState==="idle")return;
   spriteState=state;
-  document.querySelectorAll(".sprite").forEach(e=>e.dataset.state=state);
+  document.querySelectorAll(".sprite,.sacristy-stage").forEach(e=>e.dataset.state=state);
   stopSprites();
   if(!A||prefersReduced())return;
   const svgs=document.querySelectorAll(".sprite svg");
@@ -494,19 +793,23 @@ function playSprites(state){
   const halos=document.querySelectorAll(".sprite svg .halo-glow");
   const armL=document.querySelectorAll(".sprite svg .arm-left");
   const armR=document.querySelectorAll(".sprite svg .arm-right");
+  const flames=document.querySelectorAll(".candle-flame");
   if(state==="idle"){
-    A.set(halos,{opacity:0.28});
-    svgs.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateY:[0,-3.5],duration:2100,delay:i*450,alternate:true,loop:true,ease:"inOutSine"})));
-    heads.forEach((el,i)=>spriteAnims.push(A.animate(el,{rotate:[-1.8,1.8],duration:2800,delay:i*500,alternate:true,loop:true,ease:"inOutSine"})));
-    spriteAnims.push(A.animate(halos,{opacity:[0.2,0.38],scale:[0.97,1.04],duration:2400,alternate:true,loop:true,ease:"inOutSine"}));
+    A.set(halos,{opacity:0.3});
+    svgs.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateY:[0,-3.5],duration:2200,delay:i*480,alternate:true,loop:true,ease:"inOutSine"})));
+    heads.forEach((el,i)=>spriteAnims.push(A.animate(el,{rotate:[-1.8,1.8],duration:2900,delay:i*520,alternate:true,loop:true,ease:"inOutSine"})));
+    spriteAnims.push(A.animate(halos,{opacity:[0.22,0.4],scale:[0.97,1.04],duration:2500,alternate:true,loop:true,ease:"inOutSine"}));
+    flames.forEach((el,i)=>spriteAnims.push(A.animate(el,{scaleY:[0.95,1.12,0.98,1.06],rotate:[-2.5,2.2,-1.6,1.8],opacity:[0.84,1,0.88,0.96],duration:1900+i*240,loop:true,ease:"inOutSine"})));
   }else if(state==="celebrate"){
-    svgs.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateY:[0,-16,0,-9,0],scaleY:[1,1.07,0.94,1.04,1],scaleX:[1,0.95,1.06,0.97,1],duration:820,delay:i*110,ease:"outQuad",loop:2})));
+    svgs.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateY:[0,-16,0,-9,0],scaleY:[1,1.06,0.95,1.04,1],scaleX:[1,0.96,1.05,0.97,1],duration:820,delay:i*110,ease:"outQuad",loop:2})));
     spriteAnims.push(A.animate(armL,{rotate:[0,-22,0],duration:380,alternate:true,loop:5,ease:"inOutSine"}));
     spriteAnims.push(A.animate(armR,{rotate:[0,22,0],duration:380,alternate:true,loop:5,ease:"inOutSine"}));
-    spriteAnims.push(A.animate(halos,{opacity:[0.4,1,0.5],scale:[0.92,1.2,1],duration:650,alternate:true,loop:true,ease:"inOutSine"}));
+    spriteAnims.push(A.animate(halos,{opacity:[0.42,1,0.55],scale:[0.94,1.18,1],duration:640,alternate:true,loop:true,ease:"inOutSine"}));
+    flames.forEach((el,i)=>spriteAnims.push(A.animate(el,{scaleY:[1,1.36,1.12],scaleX:[1,1.16,1.02],opacity:[0.9,1,0.94],duration:520,delay:i*70,alternate:true,loop:true,ease:"inOutSine"})));
   }else if(state==="shake"||state==="cooldown"){
-    A.set(halos,{opacity:0.15});
+    A.set(halos,{opacity:0.16});
     heads.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateX:[0,-6,6,-4,4,-2,0],rotate:[0,-5,5,-3,3,0],duration:560,delay:i*60,ease:"inOutSine"})));
+    flames.forEach((el)=>spriteAnims.push(A.animate(el,{scaleY:[1,0.74,0.88],opacity:[0.85,0.48,0.68],duration:620,ease:"inOutSine"})));
   }
 }`;
 
@@ -527,10 +830,29 @@ const page = (res, title, body, script, extraCss = "", useAnime = false) => res.
 <title>${title}</title><style>${css}${extraCss}</style></head>
 <body>${body}${useAnime ? `<script src="/vendor/anime.js" nonce="${res.locals.nonce}"></script>` : ""}<script nonce="${res.locals.nonce}">${helper}${useAnime ? mascotAnim : ""}${script}</script></body></html>`);
 
-app.get("/", (req, res) => page(res, "Monaguillo Board", `
-<div class="wrap"><h1>Monaguillo Board</h1>${mascots}<p id="msg" role="status"></p>
-<div class="card"><h2>Leaderboard &amp; Tiers</h2><table><thead><tr><th>#</th><th>Server</th><th>Tier</th><th>Hours</th></tr></thead><tbody id="board"></tbody></table></div>
-<div class="card"><h2>Birthdays (next 60 days)</h2><ul id="bdays"></ul></div><a href="/admin">Admin</a></div>`, `
+app.get("/", (req, res) => page(res, "Monaguillo Board", `${header("board")}
+<div class="wrap">
+  <div class="hero-intro">
+    <h1>Altar Server Ledger</h1>
+    <p>Service hours, liturgical ranks, and upcoming celebrations across the parish.</p>
+  </div>
+  <div class="rule" aria-hidden="true">&#10022;</div>
+  ${mascots}
+  <p id="msg" class="status-line" role="status"></p>
+  <div class="board-grid">
+    <section class="card">
+      <div class="card-head"><h2>Leaderboard &amp; Tiers</h2><span class="kicker">Consented Roster</span></div>
+      <table>
+        <thead><tr><th>#</th><th>Server</th><th>Tier</th><th>Hours</th></tr></thead>
+        <tbody id="board"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Upcoming Birthdays</h2><span class="kicker">Next 60 Days</span></div>
+      <ul id="bdays" class="bday-list"></ul>
+    </section>
+  </div>
+</div>`, `
 let lastBoardSig="",lastBdaySig="";
 playSprites("idle");
 function staggerIn(nodes){
@@ -544,18 +866,36 @@ async function load(){
     const boardSig=JSON.stringify(d.leaderboard);
     const bdaySig=JSON.stringify(d.birthdays);
     if(boardSig!==lastBoardSig){
-      const rows=d.leaderboard.map(r=>{
-        const b=h("span",{className:"badge",textContent:r.tier.name}); b.style.background=r.tier.color;
-        return h("tr",null,h("td",{textContent:r.rank}),h("td",{textContent:r.name}),h("td",null,b),h("td",{textContent:r.hours+"h"}));
-      });
-      $("board").replaceChildren(...rows);
-      staggerIn(rows);
+      if(!d.leaderboard.length){
+        const emptyRow=h("tr",null,h("td",{colSpan:4},h("div",{className:"empty-note",textContent:"No altar servers have opted in to the public board yet. The ledger awaits its first consented entry."})));
+        $("board").replaceChildren(emptyRow);
+        staggerIn([emptyRow]);
+      }else{
+        const rows=d.leaderboard.map(r=>{
+          const b=h("span",{className:"badge",textContent:r.tier.name}); b.style.background=r.tier.color;
+          return h("tr",null,
+            h("td",{className:"rank-cell",textContent:r.rank}),
+            h("td",{textContent:r.name}),
+            h("td",null,b),
+            h("td",{className:"hours-cell",textContent:r.hours+"h"}));
+        });
+        $("board").replaceChildren(...rows);
+        staggerIn(rows);
+      }
       lastBoardSig=boardSig;
     }
     if(bdaySig!==lastBdaySig){
-      const items=d.birthdays.map(b=>h("li",{textContent:b.mmdd+" - "+b.label+(b.days===0?" (today!)":"")}));
-      $("bdays").replaceChildren(...items);
-      staggerIn(items);
+      if(!d.birthdays.length){
+        const emptyItem=h("li",{className:"empty-item"},h("div",{className:"empty-note",textContent:"No upcoming birthdays recorded in the next 60 days."}));
+        $("bdays").replaceChildren(emptyItem);
+        staggerIn([emptyItem]);
+      }else{
+        const items=d.birthdays.map(b=>h("li",null,
+          h("span",{textContent:b.label+(b.days===0?" (today!)":"")}),
+          h("span",{className:"kicker",textContent:b.mmdd})));
+        $("bdays").replaceChildren(...items);
+        staggerIn(items);
+      }
       lastBdaySig=bdaySig;
     }
     $("msg").textContent="";
@@ -563,19 +903,63 @@ async function load(){
 }
 load(); setInterval(load,60000);`, "", true));
 
-const kioskCss = `body{min-height:100dvh;display:flex;justify-content:center;align-items:center;user-select:none;-webkit-user-select:none}
-.kiosk{width:100%;max-width:440px;text-align:center}.mascots{justify-content:center}.sprite svg{width:84px;height:84px}
-#display{display:flex;justify-content:center;gap:14px;font-size:38px;border:2px solid #334155;border-radius:16px;padding:12px;margin:12px 0;min-height:70px;align-items:center}
-.pin-dot{display:inline-flex;align-items:center;justify-content:center;width:30px;height:36px;color:#475569}
-.pin-dot.filled{color:#fbbf24}
-#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#pad button{font-size:28px;padding:18px 0;margin:0;background:#1e293b;color:#f8fafc;border:1px solid #334155}
-#pad button:disabled{opacity:.4}#status{min-height:64px;font-size:18px;font-weight:600;padding:12px}.success{color:#bbf7d0}.error{color:#fecaca}`;
+const kioskCss = `body{display:flex;flex-direction:column;justify-content:flex-start;user-select:none;-webkit-user-select:none;padding:12px 16px 24px}
+.sacristy-header.compact{width:100%;max-width:520px}
+.kiosk{width:100%;max-width:440px;margin:0 auto;text-align:center}
+.kiosk .sacristy-stage{max-width:420px;padding:20px 14px 14px;margin-bottom:14px}
+.kiosk .sprite svg{width:96px;height:110px}
+.kiosk .candle-wax{height:36px}
+.kiosk-panel{
+  background:linear-gradient(180deg,rgba(36,28,22,.92),rgba(20,16,13,.96));
+  border:1px solid var(--brass-line);border-radius:16px;padding:18px 18px 16px;
+  box-shadow:0 18px 38px rgba(0,0,0,.46),inset 0 1px 0 rgba(245,233,200,.08);
+}
+.kiosk-panel h2{font-size:1.22rem;margin:0 0 2px}
+.kiosk-sub{font-size:.72rem;text-transform:uppercase;letter-spacing:.18em;color:var(--brass);margin:0 0 12px}
+#display{
+  display:flex;justify-content:center;gap:14px;font-size:32px;min-height:66px;align-items:center;
+  background:var(--surface-inset);border:1px solid var(--brass-line);border-radius:12px;padding:10px 14px;margin:0 0 14px;
+  box-shadow:inset 0 3px 10px rgba(0,0,0,.62),inset 0 -1px 0 rgba(243,217,153,.08);
+  font-variant-numeric:tabular-nums;
+}
+.pin-dot{display:inline-flex;align-items:center;justify-content:center;width:30px;height:36px;color:rgba(159,143,118,.48)}
+.pin-dot.filled{color:var(--brass-bright);text-shadow:0 0 12px rgba(243,217,153,.55)}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#pad button{
+  font-family:var(--serif);font-size:1.65rem;font-weight:600;padding:16px 0;margin:0;border-radius:11px;
+  font-variant-numeric:tabular-nums;color:var(--ivory);
+  background:linear-gradient(180deg,#2b221b 0%,#1a1410 100%);
+  border:1px solid rgba(212,175,99,.24);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.46),inset 0 -1px 0 rgba(245,233,200,.08),0 2px 5px rgba(0,0,0,.35);
+}
+#pad button:hover:not(:disabled){border-color:rgba(243,217,153,.52);background:linear-gradient(180deg,#352a21 0%,#211a14 100%)}
+#pad button.key-clr{
+  font-family:var(--sans);font-size:.95rem;letter-spacing:.14em;color:var(--burgundy-soft);
+  background:linear-gradient(180deg,rgba(104,35,47,.72),rgba(60,21,28,.9));border-color:rgba(180,73,90,.42);
+}
+#pad button.key-go{
+  font-family:var(--sans);font-size:1rem;letter-spacing:.16em;color:#18120c;font-weight:800;
+  background:linear-gradient(180deg,#ecd088,#ba8e3d);border-color:rgba(255,244,207,.65);
+  box-shadow:0 4px 14px rgba(212,175,99,.28),inset 0 1px 0 rgba(255,250,232,.55);
+}
+#pad button:disabled{opacity:.42}
+#pair input{width:100%;margin-bottom:10px;text-align:center}
+#pair button{width:100%}
+#status{min-height:56px;font-family:var(--serif);font-size:1.12rem;font-weight:600;padding:12px 10px 6px}
+.success{color:var(--sage-soft)}.error{color:var(--burgundy-soft)}
+#pending{margin:6px 0 0;font-size:.82rem;color:var(--brass)}
+@media(max-width:460px){.kiosk .candle{display:none}.kiosk .sprite svg{width:84px;height:96px}}`;
 
-app.get("/kiosk", (req, res) => page(res, "Monaguillo Kiosk", `
+app.get("/kiosk", (req, res) => page(res, "Monaguillo Kiosk", `${header("kiosk", true)}
 <div class="kiosk">${mascots}
-<div id="pair" hidden><h2>Pair this device</h2><input type="password" id="key" placeholder="Kiosk key"><button id="pairBtn">Pair</button></div>
-<div id="main"><h2>Punch PIN (+1 hr)</h2><div id="display" aria-live="polite" aria-label="0 of 4 digits entered"><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span></div><div id="pad"></div></div>
-<div id="status" role="status"></div><button id="undo" hidden>Not me? Undo</button><p id="pending"></p></div>`, `
+  <div class="kiosk-panel">
+    <div id="pair" hidden><h2>Pair This Device</h2><p class="kiosk-sub">Sacristy Key Required</p><input type="password" id="key" placeholder="Kiosk key"><button id="pairBtn">Pair Kiosk</button></div>
+    <div id="main"><h2>Enter Server PIN</h2><p class="kiosk-sub">Logs +1.0 Service Hour</p><div id="display" aria-live="polite" aria-label="0 of 4 digits entered"><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span></div><div id="pad"></div></div>
+    <div id="status" role="status"></div>
+    <button id="undo" class="btn-ghost" hidden>Not me? Undo</button>
+    <p id="pending"></p>
+  </div>
+</div>`, `
 const QUEUE="monaguillo.queue";
 let pin="",busy=false,statusTimer,idleTimer,lastId=null,memory=[];
 const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -634,32 +1018,97 @@ async function flush(){
   }
   flushing=false;
 }
-for(const d of ["1","2","3","4","5","6","7","8","9","CLR","0","GO"]){const b=h("button",{textContent:d});b.onclick=()=>press(d,b);$("pad").append(b);}
+for(const d of ["1","2","3","4","5","6","7","8","9","CLR","0","GO"]){const cls=d==="GO"?"key-go":d==="CLR"?"key-clr":"";const b=h("button",{textContent:d,className:cls});b.onclick=()=>press(d,b);$("pad").append(b);}
 $("undo").onclick=async()=>{try{await api("/api/punch/undo","POST",{request_id:lastId});show("Undone.","success","idle");}
   catch(e){show(e.message,"error","shake");}};
 $("pairBtn").onclick=async()=>{try{await api("/api/kiosk/pair","POST",{key:$("key").value});$("key").value="";
   $("pair").hidden=true;$("main").hidden=false;show("Paired.","success","idle");flush();}catch(e){show(e.message,"error","shake");}};
 writeQueue(readQueue());render();playSprites("idle");flush();api("/api/kiosk/status").catch(e=>{if(e.status===401)needPair();});setInterval(flush,20000);addEventListener("online",flush);`, kioskCss, true));
 
-app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `
-<div class="wrap"><h1>Monaguillo Admin</h1><p><a href="/">Public board</a></p>
-<div class="card" id="login"><input type="password" id="pass" placeholder="Admin password"><button id="loginBtn">Sign in</button></div>
-<div id="app" hidden>
-<div class="card"><h3 id="formTitle">Add server</h3>
-<input id="first_name" placeholder="First name"><input id="last_name" placeholder="Last name"><input id="pin" placeholder="PIN (blank = auto)" maxlength="4" inputmode="numeric">
-<input id="server_birthday" placeholder="Server B-day MM-DD"><input id="parent_name" placeholder="Parent name"><input id="parent_phone" placeholder="Parent phone" type="tel"><input id="parent_birthday" placeholder="Parent B-day MM-DD"><br>
-<label><input type="checkbox" id="public_ok"> Consent on file: show server on public board</label><br>
-<label><input type="checkbox" id="parent_show"> Parent consents to birthday listing</label><br>
-<button id="save">Save</button><button id="cancel">Clear</button></div>
-<div class="card"><h3>Roster</h3><table><thead><tr><th>Server</th><th>PIN</th><th>Parent</th><th>Hours</th><th>Actions</th></tr></thead><tbody id="servers"></tbody></table></div>
-<div class="card"><h3>Service log</h3><select id="filter"></select><input type="date" id="from" aria-label="From"><input type="date" id="to" aria-label="To"><button id="csv">Export CSV</button><button id="backup">Download backup</button><br>
-<input type="date" id="mdate" aria-label="Entry date"><input type="number" id="mhours" step="0.25" value="1" aria-label="Hours"><input id="mnote" placeholder="Note"><button id="addLog">Add entry for selected server</button>
-<table><thead><tr><th>When</th><th>Server</th><th>Hours</th><th>Note</th><th>Actions</th></tr></thead><tbody id="logs"></tbody></table></div>
-<div class="card"><h3>Rejected offline punches</h3><ul id="rejected"></ul></div>
-<button id="logout">Sign out</button></div></div>`, `
+app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `${header("admin")}
+<div class="wrap">
+  <div class="card login-card" id="login">
+    <h2>Coordinator Desk</h2>
+    <p>Sign in to manage altar servers, consent records, service hours, and backups.</p>
+    <div class="login-row">
+      <input type="password" id="pass" placeholder="Admin password" aria-label="Admin password">
+      <button id="loginBtn">Sign in</button>
+    </div>
+  </div>
+  <div id="app" hidden>
+    <section class="card">
+      <div class="card-head"><h3 id="formTitle">Add server</h3><span class="kicker">Server Record</span></div>
+      <div class="form-sections">
+        <fieldset class="form-group">
+          <legend>Server</legend>
+          <div class="field"><label for="first_name">First name</label><input id="first_name" placeholder="First name"></div>
+          <div class="field"><label for="last_name">Last name</label><input id="last_name" placeholder="Last name"></div>
+          <div class="field"><label for="server_birthday">Birthday (MM-DD)</label><input id="server_birthday" placeholder="Server B-day MM-DD"></div>
+        </fieldset>
+        <fieldset class="form-group">
+          <legend>Family &amp; Consent</legend>
+          <div class="field"><label for="parent_name">Parent or family name</label><input id="parent_name" placeholder="Parent name"></div>
+          <div class="field"><label for="parent_phone">Parent phone</label><input id="parent_phone" placeholder="Parent phone" type="tel"></div>
+          <div class="field"><label for="parent_birthday">Parent birthday (MM-DD)</label><input id="parent_birthday" placeholder="Parent B-day MM-DD"></div>
+          <div class="consent-list">
+            <label class="check"><input type="checkbox" id="public_ok"><span>Consent on file: show server on public board</span></label>
+            <label class="check"><input type="checkbox" id="parent_show"><span>Parent consents to birthday listing</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="form-group">
+          <legend>PIN</legend>
+          <div class="field"><label for="pin">Kiosk PIN (4 digits)</label><input id="pin" placeholder="PIN (blank = auto)" maxlength="4" inputmode="numeric"></div>
+          <p class="muted" style="margin:2px 0 0">Leave blank to auto-generate a unique PIN. Simple patterns (e.g., 1111, 1234) are refused. Use "New PIN" in the roster to reset an existing server.</p>
+        </fieldset>
+      </div>
+      <div class="form-actions">
+        <button id="save">Save</button>
+        <button id="cancel" class="btn-ghost">Clear</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Roster</h3><span class="kicker">Servers &amp; PINs</span></div>
+      <table>
+        <thead><tr><th>Server</th><th>PIN</th><th>Parent</th><th>Hours</th><th>Actions</th></tr></thead>
+        <tbody id="servers"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Service log</h3><span class="kicker">Ledger &amp; Exports</span></div>
+      <div class="toolbar">
+        <select id="filter" aria-label="Filter by server"></select>
+        <input type="date" id="from" aria-label="From">
+        <input type="date" id="to" aria-label="To">
+        <button id="csv" class="btn-ghost">Export CSV</button>
+        <button id="backup" class="btn-ghost">Download backup</button>
+      </div>
+      <div class="toolbar manual">
+        <input type="date" id="mdate" aria-label="Entry date">
+        <input type="number" id="mhours" step="0.25" value="1" aria-label="Hours">
+        <input id="mnote" placeholder="Note">
+        <button id="addLog">Add entry for selected server</button>
+      </div>
+      <table class="log-table">
+        <thead><tr><th>When</th><th>Server</th><th>Hours</th><th>Note</th><th>Actions</th></tr></thead>
+        <tbody id="logs"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Rejected offline punches</h3><span class="kicker">Review Queue</span></div>
+      <ul id="rejected" class="rejected-list"></ul>
+    </section>
+
+    <div class="admin-footer">
+      <button id="logout" class="btn-ghost">Sign out</button>
+    </div>
+  </div>
+</div>`, `
 const FIELDS=["first_name","last_name","pin","server_birthday","parent_name","parent_phone","parent_birthday"];
 let editing=null;
-const btn=(label,fn)=>{const b=h("button",{textContent:label});b.onclick=()=>run(fn);return b;};
+const btn=(label,fn,cls="")=>{const b=h("button",{textContent:label,className:cls?("btn-sm "+cls):"btn-sm"});b.onclick=()=>run(fn);return b;};
 async function run(fn){try{await fn();}catch(e){alert(e.message);if(e.status===401){$("app").hidden=true;$("login").hidden=false;}}}
 function reset(){editing=null;FIELDS.forEach(f=>$(f).value="");$("public_ok").checked=$("parent_show").checked=false;$("pin").disabled=false;$("formTitle").textContent="Add server";}
 function edit(s){editing=s.id;$("first_name").value=s.first_name;$("last_name").value=s.last_name;$("pin").value="";$("pin").disabled=true;
@@ -671,21 +1120,40 @@ async function refresh(){
   $("login").hidden=true;$("app").hidden=false;
   $("filter").replaceChildren(h("option",{value:"",textContent:"All servers"}),...d.servers.map(s=>h("option",{value:s.id,textContent:s.first_name+" "+s.last_name})));
   $("filter").value=sid;
-  $("servers").replaceChildren(...d.servers.map(s=>h("tr",null,
-    h("td",{textContent:s.first_name+" "+s.last_name+(s.active?"":" (inactive)")}),h("td",{textContent:s.pin}),
-    h("td",{textContent:(s.parent_name||"-")+" "+(s.parent_phone||"")}),h("td",{textContent:s.total_hours}),
-    h("td",null,btn("Edit",async()=>edit(s)),
-      btn("New PIN",async()=>{if(!confirm("Replace this PIN?"))return;const r=await api("/api/admin/servers/"+s.id+"/reset-pin","POST",{});alert("New PIN: "+r.pin);await refresh();}),
-      btn(s.active?"Deactivate":"Reactivate",async()=>{await api("/api/admin/servers/"+s.id+"/active","POST",{active:!s.active});await refresh();}),
-      btn("Erase",async()=>{const c=prompt("Permanently erase all data. Type "+s.first_name);if(c===null)return;await api("/api/admin/servers/"+s.id,"DELETE",{confirm:c});$("filter").value="";await refresh();})))));
-  $("logs").replaceChildren(...d.logs.map(l=>{
-    const hours=h("input",{type:"number",step:"0.25",value:l.hours}),note=h("input",{value:l.note});
-    const tr=h("tr",null,h("td",{textContent:(l.source==="admin"?l.punched_at.slice(0,10):l.local_time)+" ("+l.source+")"+(l.short_gap&&!l.voided_at?" - CHECK: under 2h apart":"")+(l.voided_at?" - VOID":"")}),
-      h("td",{textContent:l.first_name+" "+l.last_name}),h("td",null,hours),h("td",null,note),
-      h("td",null,btn("Save",async()=>{await api("/api/admin/logs/"+l.id,"PATCH",{hours:hours.value,note:note.value});await refresh();}),
-        btn(l.voided_at?"Restore":"Void",async()=>{await api("/api/admin/logs/"+l.id+"/void","POST",{voided:!l.voided_at});await refresh();})));
-    return tr;}));
-  $("rejected").replaceChildren(...d.rejected.map(r=>h("li",{textContent:r.when+" "+r.detail})));
+  if(!d.servers.length){
+    $("servers").replaceChildren(h("tr",null,h("td",{colSpan:5},h("div",{className:"empty-note",textContent:"No altar servers on the roster yet. Add your first server above."}))));
+  }else{
+    $("servers").replaceChildren(...d.servers.map(s=>h("tr",null,
+      h("td",{textContent:s.first_name+" "+s.last_name+(s.active?"":" (inactive)")}),
+      h("td",null,h("span",{className:"pin-pill",textContent:s.pin})),
+      h("td",{textContent:(s.parent_name||"-")+" "+(s.parent_phone||"")}),
+      h("td",{className:"hours-cell",textContent:s.total_hours}),
+      h("td",null,h("div",{className:"actions"},
+        btn("Edit",async()=>edit(s),"btn-ghost"),
+        btn("New PIN",async()=>{if(!confirm("Replace this PIN?"))return;const r=await api("/api/admin/servers/"+s.id+"/reset-pin","POST",{});alert("New PIN: "+r.pin);await refresh();},"btn-ghost"),
+        btn(s.active?"Deactivate":"Reactivate",async()=>{await api("/api/admin/servers/"+s.id+"/active","POST",{active:!s.active});await refresh();},"btn-ghost"),
+        btn("Erase",async()=>{const c=prompt("Permanently erase all data. Type "+s.first_name);if(c===null)return;await api("/api/admin/servers/"+s.id,"DELETE",{confirm:c});$("filter").value="";await refresh();},"btn-danger"))))));
+  }
+  if(!d.logs.length){
+    $("logs").replaceChildren(h("tr",null,h("td",{colSpan:5},h("div",{className:"empty-note",textContent:"No service log entries recorded for this selection."}))));
+  }else{
+    $("logs").replaceChildren(...d.logs.map(l=>{
+      const hours=h("input",{type:"number",step:"0.25",value:l.hours}),note=h("input",{value:l.note});
+      return h("tr",null,
+        h("td",{textContent:(l.source==="admin"?l.punched_at.slice(0,10):l.local_time)+" ("+l.source+")"+(l.short_gap&&!l.voided_at?" - CHECK: under 2h apart":"")+(l.voided_at?" - VOID":"")}),
+        h("td",{textContent:l.first_name+" "+l.last_name}),
+        h("td",null,hours),
+        h("td",null,note),
+        h("td",null,h("div",{className:"actions"},
+          btn("Save",async()=>{await api("/api/admin/logs/"+l.id,"PATCH",{hours:hours.value,note:note.value});await refresh();}),
+          btn(l.voided_at?"Restore":"Void",async()=>{await api("/api/admin/logs/"+l.id+"/void","POST",{voided:!l.voided_at});await refresh();},l.voided_at?"btn-ghost":"btn-danger"))));
+    }));
+  }
+  if(!d.rejected.length){
+    $("rejected").replaceChildren(h("li",{className:"empty-item"},h("div",{className:"empty-note",textContent:"No rejected offline punches awaiting review."})));
+  }else{
+    $("rejected").replaceChildren(...d.rejected.map(r=>h("li",{textContent:r.when+" "+r.detail})));
+  }
 }
 $("loginBtn").onclick=()=>run(async()=>{await api("/api/admin/login","POST",{password:$("pass").value});$("pass").value="";await refresh();});
 $("save").onclick=()=>run(async()=>{const body={public_ok:$("public_ok").checked,parent_show:$("parent_show").checked};FIELDS.forEach(f=>body[f]=$(f).value);
