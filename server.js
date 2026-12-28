@@ -1,5 +1,7 @@
 const express = require("express");
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const { db, getTierForHours, audit, backupNow } = require("./db");
 
 // ---------- Configuration (fail fast, no default secrets) ----------
@@ -44,6 +46,12 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: "10kb" }));
+app.use(express.static(path.join(__dirname, "public")));
+
+const ANIME_BUNDLE = path.join(__dirname, "node_modules", "animejs", "dist", "bundles", "anime.umd.min.js");
+app.get("/vendor/anime.js", (req, res) => {
+  res.type("application/javascript; charset=utf-8").sendFile(ANIME_BUNDLE);
+});
 
 // ---------- Helpers ----------
 class HttpError extends Error {
@@ -155,7 +163,7 @@ app.post("/api/admin/login", (req, res) => {
 });
 app.post("/api/admin/logout", requireAdmin, (req, res) => {
   sessions.delete(getCookie(req, "admin"));
-  res.clearCookie("admin").json({ ok: true });
+  res.clearCookie("admin", { httpOnly: true, sameSite: "strict", secure: SECURE, path: "/" }).json({ ok: true });
 });
 
 // ---------- Kiosk ----------
@@ -436,19 +444,71 @@ app.get("/healthz", (req, res) => {
 });
 
 // ---------- Pages (all dynamic text uses textContent, never innerHTML) ----------
-const mascots = `<div class="mascots" aria-label="Mona and Guillo placeholder sprites">
-  <div class="sprite" data-sprite="mona" data-state="idle"><div class="avatar">M</div><span>Mona (placeholder)</span></div>
-  <div class="sprite" data-sprite="guillo" data-state="idle"><div class="avatar">G</div><span>Guillo (placeholder)</span></div>
+function loadSprite(name) {
+  const raw = fs.readFileSync(path.join(__dirname, "public", "sprites", `${name}.svg`), "utf8").trim();
+  return raw.replace(/\bid="(halo-glow|body|arms|head)"/g, `id="${name}-$1"`);
+}
+const monaSvg = loadSprite("mona");
+const guilloSvg = loadSprite("guillo");
+
+const mascots = `<div class="mascots" aria-label="Mona and Guillo altar server sprites">
+  <div class="sprite" data-sprite="mona" data-state="idle">${monaSvg}<span>Mona</span></div>
+  <div class="sprite" data-sprite="guillo" data-state="idle">${guilloSvg}<span>Guillo</span></div>
 </div>`;
 
 const css = `*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;padding:20px}
 .wrap{max-width:1050px;margin:0 auto}.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin-bottom:16px;overflow-x:auto}
-a{color:#fbbf24}.mascots{display:flex;gap:10px;flex-wrap:wrap}.sprite{display:flex;align-items:center;gap:8px;background:#111827;border:1px solid #374151;border-radius:999px;padding:6px 12px;font-size:12px}
-.avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#eab308;color:#090d16;font-weight:800}
+a{color:#fbbf24}.mascots{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}.sprite{display:flex;flex-direction:column;align-items:center;gap:4px;background:#111827;border:1px solid #374151;border-radius:16px;padding:8px 14px 6px;font-size:12px;font-weight:600;color:#e2e8f0;transition:border-color .25s ease,box-shadow .25s ease}
+.sprite svg{width:56px;height:56px;display:block;overflow:visible}
+.sprite[data-state="celebrate"]{border-color:#eab308;box-shadow:0 0 18px rgba(234,179,8,.35)}
+.sprite[data-state="cooldown"]{border-color:#f87171;box-shadow:0 0 14px rgba(248,113,113,.22)}
+.sprite svg .head{transform-box:fill-box;transform-origin:50% 80%}
+.sprite svg .arms{transform-box:fill-box;transform-origin:50% 20%}
+.sprite svg .body{transform-box:fill-box;transform-origin:50% 100%}
+.sprite svg .halo-glow{transform-box:fill-box;transform-origin:50% 50%}
+.sprite svg .arm-left{transform-box:fill-box;transform-origin:75% 25%}
+.sprite svg .arm-right{transform-box:fill-box;transform-origin:25% 25%}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid #334155}
 input,select,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#f8fafc;margin:3px}
 button{background:#eab308;color:#0f172a;font-weight:700;border:0;cursor:pointer;touch-action:manipulation}.badge{padding:3px 9px;border-radius:999px;color:#0f172a;font-weight:700;font-size:12px}
 [hidden]{display:none!important}`;
+
+// Shared Anime.js mascot animation helpers (respects prefers-reduced-motion).
+const mascotAnim = `const A=window.anime;
+const prefersReduced=()=>!!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+let spriteAnims=[],spriteState="";
+function stopSprites(){
+  spriteAnims.forEach(a=>{try{a.pause();}catch{}});
+  spriteAnims=[];
+  const parts=document.querySelectorAll(".sprite svg,.sprite svg .head,.sprite svg .arms,.sprite svg .arm-left,.sprite svg .arm-right,.sprite svg .body,.sprite svg .halo-glow");
+  if(A){A.remove(parts);A.set(parts,{translateX:0,translateY:0,rotate:0,scale:1,scaleX:1,scaleY:1});}
+}
+function playSprites(state){
+  if(state==="idle"&&spriteState==="idle")return;
+  spriteState=state;
+  document.querySelectorAll(".sprite").forEach(e=>e.dataset.state=state);
+  stopSprites();
+  if(!A||prefersReduced())return;
+  const svgs=document.querySelectorAll(".sprite svg");
+  const heads=document.querySelectorAll(".sprite svg .head");
+  const halos=document.querySelectorAll(".sprite svg .halo-glow");
+  const armL=document.querySelectorAll(".sprite svg .arm-left");
+  const armR=document.querySelectorAll(".sprite svg .arm-right");
+  if(state==="idle"){
+    A.set(halos,{opacity:0.28});
+    svgs.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateY:[0,-3.5],duration:2100,delay:i*450,alternate:true,loop:true,ease:"inOutSine"})));
+    heads.forEach((el,i)=>spriteAnims.push(A.animate(el,{rotate:[-1.8,1.8],duration:2800,delay:i*500,alternate:true,loop:true,ease:"inOutSine"})));
+    spriteAnims.push(A.animate(halos,{opacity:[0.2,0.38],scale:[0.97,1.04],duration:2400,alternate:true,loop:true,ease:"inOutSine"}));
+  }else if(state==="celebrate"){
+    svgs.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateY:[0,-16,0,-9,0],scaleY:[1,1.07,0.94,1.04,1],scaleX:[1,0.95,1.06,0.97,1],duration:820,delay:i*110,ease:"outQuad",loop:2})));
+    spriteAnims.push(A.animate(armL,{rotate:[0,-22,0],duration:380,alternate:true,loop:5,ease:"inOutSine"}));
+    spriteAnims.push(A.animate(armR,{rotate:[0,22,0],duration:380,alternate:true,loop:5,ease:"inOutSine"}));
+    spriteAnims.push(A.animate(halos,{opacity:[0.4,1,0.5],scale:[0.92,1.2,1],duration:650,alternate:true,loop:true,ease:"inOutSine"}));
+  }else if(state==="shake"||state==="cooldown"){
+    A.set(halos,{opacity:0.15});
+    heads.forEach((el,i)=>spriteAnims.push(A.animate(el,{translateX:[0,-6,6,-4,4,-2,0],rotate:[0,-5,5,-3,3,0],duration:560,delay:i*60,ease:"inOutSine"})));
+  }
+}`;
 
 // Tiny DOM helper shared by the pages.
 const helper = `const $=(id)=>document.getElementById(id);
@@ -460,40 +520,61 @@ async function api(url,method="GET",body){
   return data;
 }`;
 
-const page = (res, title, body, script, extraCss = "") => res.type("html").send(`<!doctype html>
+const page = (res, title, body, script, extraCss = "", useAnime = false) => res.type("html").send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>${title}</title><style>${css}${extraCss}</style></head>
-<body>${body}<script nonce="${res.locals.nonce}">${helper}${script}</script></body></html>`);
+<body>${body}${useAnime ? `<script src="/vendor/anime.js" nonce="${res.locals.nonce}"></script>` : ""}<script nonce="${res.locals.nonce}">${helper}${useAnime ? mascotAnim : ""}${script}</script></body></html>`);
 
 app.get("/", (req, res) => page(res, "Monaguillo Board", `
 <div class="wrap"><h1>Monaguillo Board</h1>${mascots}<p id="msg" role="status"></p>
 <div class="card"><h2>Leaderboard &amp; Tiers</h2><table><thead><tr><th>#</th><th>Server</th><th>Tier</th><th>Hours</th></tr></thead><tbody id="board"></tbody></table></div>
 <div class="card"><h2>Birthdays (next 60 days)</h2><ul id="bdays"></ul></div><a href="/admin">Admin</a></div>`, `
+let lastBoardSig="",lastBdaySig="";
+playSprites("idle");
+function staggerIn(nodes){
+  if(!A||prefersReduced()||!nodes.length)return;
+  A.set(nodes,{opacity:0,translateY:14});
+  A.animate(nodes,{opacity:[0,1],translateY:[14,0],duration:460,delay:A.stagger(55),ease:"outCubic"});
+}
 async function load(){
   try{
     const d=await api("/api/board");
-    $("board").replaceChildren(...d.leaderboard.map(r=>{
-      const b=h("span",{className:"badge",textContent:r.tier.name}); b.style.background=r.tier.color;
-      return h("tr",null,h("td",{textContent:r.rank}),h("td",{textContent:r.name}),h("td",null,b),h("td",{textContent:r.hours+"h"}));
-    }));
-    $("bdays").replaceChildren(...d.birthdays.map(b=>h("li",{textContent:b.mmdd+" - "+b.label+(b.days===0?" (today!)":"")})));
+    const boardSig=JSON.stringify(d.leaderboard);
+    const bdaySig=JSON.stringify(d.birthdays);
+    if(boardSig!==lastBoardSig){
+      const rows=d.leaderboard.map(r=>{
+        const b=h("span",{className:"badge",textContent:r.tier.name}); b.style.background=r.tier.color;
+        return h("tr",null,h("td",{textContent:r.rank}),h("td",{textContent:r.name}),h("td",null,b),h("td",{textContent:r.hours+"h"}));
+      });
+      $("board").replaceChildren(...rows);
+      staggerIn(rows);
+      lastBoardSig=boardSig;
+    }
+    if(bdaySig!==lastBdaySig){
+      const items=d.birthdays.map(b=>h("li",{textContent:b.mmdd+" - "+b.label+(b.days===0?" (today!)":"")}));
+      $("bdays").replaceChildren(...items);
+      staggerIn(items);
+      lastBdaySig=bdaySig;
+    }
     $("msg").textContent="";
   }catch(e){$("msg").textContent="Can't refresh right now. Retrying...";}
 }
-load(); setInterval(load,60000);`));
+load(); setInterval(load,60000);`, "", true));
 
 const kioskCss = `body{min-height:100dvh;display:flex;justify-content:center;align-items:center;user-select:none;-webkit-user-select:none}
-.kiosk{width:100%;max-width:440px;text-align:center}.mascots{justify-content:center}
-#display{font-size:40px;letter-spacing:14px;border:2px solid #334155;border-radius:16px;padding:12px;margin:12px 0}
+.kiosk{width:100%;max-width:440px;text-align:center}.mascots{justify-content:center}.sprite svg{width:84px;height:84px}
+#display{display:flex;justify-content:center;gap:14px;font-size:38px;border:2px solid #334155;border-radius:16px;padding:12px;margin:12px 0;min-height:70px;align-items:center}
+.pin-dot{display:inline-flex;align-items:center;justify-content:center;width:30px;height:36px;color:#475569}
+.pin-dot.filled{color:#fbbf24}
 #pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#pad button{font-size:28px;padding:18px 0;margin:0;background:#1e293b;color:#f8fafc;border:1px solid #334155}
 #pad button:disabled{opacity:.4}#status{min-height:64px;font-size:18px;font-weight:600;padding:12px}.success{color:#bbf7d0}.error{color:#fecaca}`;
 
 app.get("/kiosk", (req, res) => page(res, "Monaguillo Kiosk", `
 <div class="kiosk">${mascots}
 <div id="pair" hidden><h2>Pair this device</h2><input type="password" id="key" placeholder="Kiosk key"><button id="pairBtn">Pair</button></div>
-<div id="main"><h2>Punch PIN (+1 hr)</h2><div id="display" aria-live="polite">----</div><div id="pad"></div></div>
+<div id="main"><h2>Punch PIN (+1 hr)</h2><div id="display" aria-live="polite" aria-label="0 of 4 digits entered"><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span></div><div id="pad"></div></div>
 <div id="status" role="status"></div><button id="undo" hidden>Not me? Undo</button><p id="pending"></p></div>`, `
 const QUEUE="monaguillo.queue";
 let pin="",busy=false,statusTimer,idleTimer,lastId=null,memory=[];
@@ -501,17 +582,35 @@ const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toStr
 function readQueue(){try{return JSON.parse(localStorage.getItem(QUEUE))||memory;}catch{return memory;}}
 function writeQueue(q){memory=q;try{localStorage.setItem(QUEUE,JSON.stringify(q));}catch{}
   $("pending").textContent=q.length?q.length+" punch(es) waiting for Wi-Fi":"";}
-function render(){$("display").textContent="\\u25CF".repeat(pin.length).padEnd(4,"-");}
-function pose(s){document.querySelectorAll(".sprite").forEach(e=>e.dataset.state=s);}
+function render(popIdx){
+  const dots=$("display").children;
+  $("display").setAttribute("aria-label",pin.length+" of 4 digits entered");
+  for(let i=0;i<4;i++){
+    const filled=i<pin.length;
+    dots[i].textContent=filled?"\\u25CF":"-";
+    dots[i].classList.toggle("filled",filled);
+  }
+  if(popIdx!==undefined&&dots[popIdx]&&A&&!prefersReduced()){
+    A.remove(dots[popIdx]);
+    A.animate(dots[popIdx],{scale:[0.72,1.25,1],duration:220,ease:"outBack(2)"});
+  }
+}
+function pose(s){playSprites(s);}
 function clearStatus(){clearTimeout(statusTimer);$("status").textContent="";$("status").className="";$("undo").hidden=true;pose("idle");}
 // The status timer never touches the PIN, so it cannot erase the next server's typing.
 function show(msg,cls,state,undoable){clearStatus();$("status").textContent=msg;$("status").className=cls;pose(state);
   $("undo").hidden=!undoable;statusTimer=setTimeout(clearStatus,undoable?8000:5000);}
 function needPair(){$("pair").hidden=false;$("main").hidden=true;}
-function press(d){if(busy)return;clearStatus();if(d==="CLR")pin="";else if(d==="GO")return submit();else if(pin.length<4)pin+=d;
-  render();clearTimeout(idleTimer);idleTimer=setTimeout(()=>{pin="";render();},10000);}
+function press(d,btnEl){
+  if(busy)return;
+  if(btnEl&&A&&!prefersReduced()){A.remove(btnEl);A.animate(btnEl,{scale:[1,0.9,1],duration:170,ease:"outBack(1.8)"});}
+  clearStatus();
+  let popIdx;
+  if(d==="CLR")pin="";else if(d==="GO")return submit();else if(pin.length<4){popIdx=pin.length;pin+=d;}
+  render(popIdx);clearTimeout(idleTimer);idleTimer=setTimeout(()=>{pin="";render();},10000);
+}
 async function submit(){
-  if(pin.length!==4)return show("Enter 4 digits.","error","idle");
+  if(pin.length!==4)return show("Enter 4 digits.","error","shake");
   const item={pin,request_id:newId()},at=new Date().toISOString();
   busy=true;pin="";render();document.querySelectorAll("#pad button").forEach(b=>b.disabled=true);
   try{
@@ -519,10 +618,10 @@ async function submit(){
     lastId=item.request_id;
     show("Welcome, "+d.server.first_name+"! +1.0 hr ("+d.totalHours+"h, "+d.tier.name+")","success","celebrate",true);
   }catch(e){
-    if(e.status===401){needPair();show("Pair this device first.","error","idle");}
+    if(e.status===401){needPair();show("Pair this device first.","error","shake");}
     else if(!e.status||e.status>=500){writeQueue([...readQueue(),{...item,queued_at:at}]);
       show("No connection. Saved; it will be checked and sent later.","error","idle");}
-    else show(e.message,"error",e.status===409?"cooldown":"idle");
+    else show(e.message,"error",e.status===409?"cooldown":"shake");
   }finally{busy=false;document.querySelectorAll("#pad button").forEach(b=>b.disabled=false);}
 }
 let flushing=false;
@@ -535,12 +634,12 @@ async function flush(){
   }
   flushing=false;
 }
-for(const d of ["1","2","3","4","5","6","7","8","9","CLR","0","GO"]){const b=h("button",{textContent:d});b.onclick=()=>press(d);$("pad").append(b);}
+for(const d of ["1","2","3","4","5","6","7","8","9","CLR","0","GO"]){const b=h("button",{textContent:d});b.onclick=()=>press(d,b);$("pad").append(b);}
 $("undo").onclick=async()=>{try{await api("/api/punch/undo","POST",{request_id:lastId});show("Undone.","success","idle");}
-  catch(e){show(e.message,"error","idle");}};
+  catch(e){show(e.message,"error","shake");}};
 $("pairBtn").onclick=async()=>{try{await api("/api/kiosk/pair","POST",{key:$("key").value});$("key").value="";
-  $("pair").hidden=true;$("main").hidden=false;show("Paired.","success","idle");flush();}catch(e){show(e.message,"error","idle");}};
-writeQueue(readQueue());render();flush();api("/api/kiosk/status").catch(e=>{if(e.status===401)needPair();});setInterval(flush,20000);addEventListener("online",flush);`, kioskCss));
+  $("pair").hidden=true;$("main").hidden=false;show("Paired.","success","idle");flush();}catch(e){show(e.message,"error","shake");}};
+writeQueue(readQueue());render();playSprites("idle");flush();api("/api/kiosk/status").catch(e=>{if(e.status===401)needPair();});setInterval(flush,20000);addEventListener("online",flush);`, kioskCss, true));
 
 app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `
 <div class="wrap"><h1>Monaguillo Admin</h1><p><a href="/">Public board</a></p>

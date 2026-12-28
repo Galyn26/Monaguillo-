@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Guillo the altar server">
+  <defs>
+    <radialGradient id="guillo-halo-grad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde047" stop-opacity="0.78"/>
+      <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="guillo-cassock-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#272c38"/>
+      <stop offset="100%" stop-color="#11141a"/>
+    </linearGradient>
+    <linearGradient id="guillo-surplice-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e5eaf2"/>
+    </linearGradient>
+    <linearGradient id="guillo-gold-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Halo / golden celebration glow -->
+  <g id="halo-glow" class="halo-glow" opacity="0.28">
+    <circle cx="60" cy="40" r="36" fill="url(#guillo-halo-grad)"/>
+    <circle cx="60" cy="40" r="24" fill="none" stroke="#fde047" stroke-width="2" stroke-dasharray="3 5" opacity="0.85"/>
+    <g class="sparkle" fill="#fef08a">
+      <path d="M23 24 l2 5 5 2 -5 2 -2 5 -2-5 -5-2 5-2z"/>
+      <path d="M97 22 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6-4 -4-1.6 4-1.6z"/>
+      <path d="M19 54 l1.3 3.2 3.2 1.3 -3.2 1.3 -1.3 3.2 -1.3-3.2 -3.2-1.3 3.2-1.3z"/>
+      <path d="M100 52 l1.4 3.4 3.4 1.4 -3.4 1.4 -1.4 3.4 -1.4-3.4 -3.4-1.4 3.4-1.4z"/>
+    </g>
+  </g>
+
+  <!-- Ground shadow -->
+  <ellipse cx="60" cy="112" rx="22" ry="4" fill="#090d16" opacity="0.25"/>
+
+  <!-- Body: traditional black cassock + white surplice + gold trim -->
+  <g id="body" class="body">
+    <!-- Little shoes -->
+    <ellipse cx="50" cy="109" rx="7.2" ry="3.8" fill="#171923" stroke="#0b0e14" stroke-width="1"/>
+    <ellipse cx="70" cy="109" rx="7.2" ry="3.8" fill="#171923" stroke="#0b0e14" stroke-width="1"/>
+
+    <!-- Black cassock skirt -->
+    <path d="M40 60 L80 60 L85 107 Q60 111 35 107 Z" fill="url(#guillo-cassock-grad)" stroke="#0f1218" stroke-width="1.2"/>
+    <!-- Subtle cassock buttons & gold hem accent -->
+    <circle cx="60" cy="94" r="1.3" fill="#64748b"/>
+    <circle cx="60" cy="99.5" r="1.3" fill="#64748b"/>
+    <path d="M36.5 103.5 Q60 107.2 83.5 103.5" fill="none" stroke="url(#guillo-gold-grad)" stroke-width="1.8" opacity="0.9"/>
+
+    <!-- Cassock collar with clerical tab -->
+    <rect x="51.5" y="57" width="17" height="5.5" rx="2.5" fill="#11141a"/>
+    <rect x="57.5" y="57.7" width="5" height="3.2" rx="1" fill="#f8fafc"/>
+
+    <!-- White pleated surplice -->
+    <path d="M36 62 Q60 56.5 84 62 L84.5 87.5 Q60 91 35.5 87.5 Z" fill="url(#guillo-surplice-grad)" stroke="#cbd5e1" stroke-width="1.2"/>
+    <!-- Pleat lines -->
+    <path d="M46 62 L44.5 87.5 M53 61 L52.5 88.5 M67 61 L67.5 88.5 M74 62 L75.5 87.5" stroke="#cbd5e1" stroke-width="1.1" fill="none" opacity="0.85"/>
+    <!-- Warm gold border trim on surplice -->
+    <path d="M36 83.8 Q60 87.4 84 83.8" fill="none" stroke="url(#guillo-gold-grad)" stroke-width="2.2"/>
+    <!-- Tiny embroidered gold cross near center hem -->
+    <path d="M60 77 v5.5 M57.6 79.3 h4.8" stroke="#d97706" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- Gold cross necklace -->
+    <path d="M52 59.5 Q60 67.5 68 59.5" fill="none" stroke="url(#guillo-gold-grad)" stroke-width="1.2"/>
+    <path d="M60 65 v7.5 M57 68 h6" stroke="url(#guillo-gold-grad)" stroke-width="2.1" stroke-linecap="round"/>
+  </g>
+
+  <!-- Arms group for waving / cheering / praying -->
+  <g id="arms" class="arms">
+    <g class="arm-left">
+      <path d="M39 62 Q27 72 34 83 Q39 87 46 80 L45 68 Z" fill="url(#guillo-surplice-grad)" stroke="#cbd5e1" stroke-width="1.2"/>
+      <path d="M32 79 Q36 84 42 82" fill="none" stroke="url(#guillo-gold-grad)" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="48" cy="77.5" r="4.8" fill="#ebc09b" stroke="#cf9a70" stroke-width="0.9"/>
+    </g>
+    <g class="arm-right">
+      <path d="M81 62 Q93 72 86 83 Q81 87 74 80 L75 68 Z" fill="url(#guillo-surplice-grad)" stroke="#cbd5e1" stroke-width="1.2"/>
+      <path d="M88 79 Q84 84 78 82" fill="none" stroke="url(#guillo-gold-grad)" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="72" cy="77.5" r="4.8" fill="#ebc09b" stroke="#cf9a70" stroke-width="0.9"/>
+    </g>
+  </g>
+
+  <!-- Head group for bobbing / tilting / head-shake -->
+  <g id="head" class="head">
+    <!-- Neck -->
+    <rect x="55" y="52" width="10" height="8" rx="4" fill="#e2b38c"/>
+
+    <!-- Ears -->
+    <circle cx="38" cy="42" r="4.4" fill="#ebc09b"/>
+    <circle cx="82" cy="42" r="4.4" fill="#ebc09b"/>
+
+    <!-- Face -->
+    <ellipse cx="60" cy="40.5" rx="21.5" ry="20.2" fill="#f0c7a4" stroke="#d49e74" stroke-width="1"/>
+
+    <!-- Neat short wavy hair + cute tuft -->
+    <path d="M37.5 39 C36 22 50 15 62 17 C72 18 84 23 82.5 39 C78 30 70 28 63 31 C55 27 44 30 37.5 39 Z" fill="#3b261a"/>
+    <path d="M56 18 C59 12 67 13 68 18 C64 16 60 16 56 18 Z" fill="#3b261a"/>
+    <path d="M47 24 Q58 20 71 24" fill="none" stroke="#5a3b2a" stroke-width="2" stroke-linecap="round" opacity="0.6"/>
+
+    <!-- Eyebrows -->
+    <path d="M48 36.2 Q52 34.8 55.5 36" fill="none" stroke="#3b261a" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M64.5 36 Q68 34.8 72 36.2" fill="none" stroke="#3b261a" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Eyes & sparkles -->
+    <g class="eyes">
+      <ellipse cx="52" cy="42.2" rx="2.7" ry="3.2" fill="#231815"/>
+      <ellipse cx="68" cy="42.2" rx="2.7" ry="3.2" fill="#231815"/>
+      <circle cx="53" cy="41" r="1.1" fill="#ffffff"/>
+      <circle cx="69" cy="41" r="1.1" fill="#ffffff"/>
+    </g>
+
+    <!-- Rosy cheeks -->
+    <ellipse cx="45.5" cy="47.8" rx="3.6" ry="2.1" fill="#fb7185" opacity="0.28"/>
+    <ellipse cx="74.5" cy="47.8" rx="3.6" ry="2.1" fill="#fb7185" opacity="0.28"/>
+
+    <!-- Cheerful grin -->
+    <path d="M54 49.5 Q60 55 66 49.5" fill="none" stroke="#7c4324" stroke-width="1.9" stroke-linecap="round"/>
+  </g>
+</svg>

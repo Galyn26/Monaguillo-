@@ -1,18 +1,25 @@
-# Mascot Sprite Placeholders (Mona & Guillo)
+# Mona & Guillo SVG Sprites
 
-The UI currently renders circular letter-badge placeholders (`M` and `G`) in `server.js` using `data-sprite` and `data-state` attributes on each `.sprite` element.
+Custom traditional Catholic altar-server SVG illustrations (black cassock, white pleated surplice, warm gold accents, transparent background) animated locally with self-hosted Anime.js v5.
 
-## Expected Characters
-- **Mona** (`data-sprite="mona"`)
-- **Guillo** (`data-sprite="guillo"`)
+## Files
+- `mona.svg` — Mona (girl altar server)
+- `guillo.svg` — Guillo (boy altar server)
 
-## Required States (`data-state`)
-| State | When it appears |
+## Internal SVG Groups
+Each SVG exposes clean semantic groups (and matching classes) so Anime.js can animate them smoothly without swapping image files per state:
+- `#halo-glow` / `.halo-glow` — Golden ambient halo and sparkles behind the head (soft in `idle`, pulsing brightly in `celebrate`).
+- `#body` / `.body` — Cassock, surplice, cross pendant, and shoes.
+- `#arms` / `.arms` (`.arm-left`, `.arm-right`) — White-sleeved arms for joyful bounce/wave motion.
+- `#head` / `.head` — Head, hair, eyes, cheeks, and smile for gentle idle tilt and `cooldown`/error horizontal shake.
+
+When both SVGs are inlined on the same page by `server.js`, element IDs are prefixed (`mona-`, `guillo-`) to avoid duplicate DOM IDs while preserving the shared classes (`.halo-glow`, `.body`, `.arms`, `.head`).
+
+## Animation States (`data-state`)
+| State | Behavior |
 | --- | --- |
-| `idle` | Default resting state on the public board and kiosk, after status timeout, after undo, or after offline/generic errors. |
-| `celebrate` | Shown briefly (8s) on the kiosk after a successful punch (`200 OK`). |
-| `cooldown` | Shown briefly (5s) on the kiosk when a punch is rejected with `409 Conflict` (duplicate/cooldown window or daily limit reached). |
+| `idle` | Gentle slow breathing/bobbing loop on `/` and `/kiosk`. |
+| `celebrate` | Joyful bounce, arm wave, and golden halo pulse on `/kiosk` after a successful `+1.0 hr` punch. |
+| `cooldown` | Gentle horizontal head-shake on `/kiosk` when a punch is rejected (cooldown, daily cap, or error). |
 
-## Notes
-- CSP currently allows `img-src 'self' data:;`. Static sprite serving is not wired up yet in `server.js` (only routes `/`, `/kiosk`, `/admin`, `/healthz`, and `/api/*` are mounted).
-- Keep filenames predictable (e.g., `mona-idle.png`, `mona-celebrate.png`, `mona-cooldown.png`, `guillo-idle.png`, `guillo-celebrate.png`, `guillo-cooldown.png`) when artwork is ready and add static serving when integrating sprites.
+All animations automatically respect `prefers-reduced-motion: reduce`.
