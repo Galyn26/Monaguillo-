@@ -406,6 +406,14 @@ admin.patch("/logs/:id", (req, res) => {
   audit("log_edit", l.id, { from: l.hours, to: hours });
   res.json({ ok: true });
 });
+admin.delete("/logs/:id", (req, res) => {
+  const l = findLog(req.params.id);
+  db.transaction(() => {
+    audit("log_delete", l.id, { server_id: l.server_id, service_date: l.service_date, hours: l.hours });
+    db.prepare("DELETE FROM service_logs WHERE id=?").run(l.id);
+  })();
+  res.json({ ok: true });
+});
 admin.post("/logs/:id/void", (req, res) => {
   const l = findLog(req.params.id);
   const voided = req.body?.voided ? new Date().toISOString() : null;
@@ -1228,7 +1236,8 @@ async function refresh(){
         h("td",null,note),
         h("td",null,h("div",{className:"actions"},
           btn("Save",async()=>{await api("/api/admin/logs/"+l.id,"PATCH",{hours:hours.value,note:note.value});await refresh();}),
-          btn(l.voided_at?"Restore":"Void",async()=>{await api("/api/admin/logs/"+l.id+"/void","POST",{voided:!l.voided_at});await refresh();},l.voided_at?"btn-ghost":"btn-danger"))));
+          btn(l.voided_at?"Restore":"Void",async()=>{await api("/api/admin/logs/"+l.id+"/void","POST",{voided:!l.voided_at});await refresh();},l.voided_at?"btn-ghost":"btn-danger"),
+          btn("Delete",async()=>{if(!confirm("Permanently delete this service log entry? This cannot be undone."))return;await api("/api/admin/logs/"+l.id,"DELETE",{});await refresh();},"btn-danger"))));
     }));
   }
   if(!d.rejected.length){

@@ -39,6 +39,7 @@ test("end to end", async (t) => {
   const id = (c) => c.repeat(32);
 
   assert.equal((await call("/api/admin/overview")).status, 401);
+  assert.equal((await call("/api/admin/logs/1", "DELETE", {})).status, 401);
   assert.equal((await call("/api/punch", "POST", { pin: "4821", request_id: id("a") })).status, 401);
   assert.equal((await call("/api/admin/login", "POST", { password: "test-admin-pass" })).status, 200);
   assert.equal((await call("/api/kiosk/pair", "POST", { key: "test-kiosk-key-123456" })).status, 200);
@@ -49,6 +50,22 @@ test("end to end", async (t) => {
   assert.equal((await call("/api/admin/servers", "POST", kid)).status, 409);
   assert.equal((await call("/api/admin/servers", "POST", { ...kid, pin: "1111" })).status, 400);
   assert.equal((await call("/api/board")).data.leaderboard.length, 0); // no consent yet
+
+  const sid = added.data.id;
+  const log = await call("/api/admin/logs", "POST", {
+    server_id: sid,
+    service_date: new Date(Date.now() - 24 * 60 * 60e3).toISOString().slice(0, 10),
+    hours: 3.5,
+    note: "Delete test"
+  });
+  assert.equal(log.status, 200);
+  const withLog = await call("/api/admin/overview");
+  assert.ok(withLog.data.logs.some((entry) => entry.id === log.data.id));
+  assert.equal(withLog.data.servers.find((server) => server.id === sid).total_hours, 3.5);
+  assert.deepEqual(await call(`/api/admin/logs/${log.data.id}`, "DELETE", {}), { status: 200, data: { ok: true } });
+  const afterDelete = await call("/api/admin/overview");
+  assert.ok(!afterDelete.data.logs.some((entry) => entry.id === log.data.id));
+  assert.equal(afterDelete.data.servers.find((server) => server.id === sid).total_hours, 0);
 
   const first = { pin: "4821", request_id: id("a") };
   assert.equal((await call("/api/punch", "POST", first)).status, 200);
@@ -64,7 +81,6 @@ test("end to end", async (t) => {
   assert.ok(csv.includes(`"'=Mateo"`));
   assert.ok(!csv.includes("3055550100"));
 
-  const sid = added.data.id;
   assert.equal((await call(`/api/admin/servers/${sid}`, "PUT", { ...kid, public_ok: true })).status, 200);
   assert.equal((await call("/api/board")).data.leaderboard[0].name, "=Mateo R.");
   const reset = await call(`/api/admin/servers/${sid}/reset-pin`, "POST", {});
