@@ -3,26 +3,25 @@ const path = require("path");
 const Database = require("better-sqlite3");
 
 const isProd = process.env.NODE_ENV === "production";
-if (isProd && !process.env.DATA_DIR) {
-  throw new Error("DATA_DIR must point at a persistent volume in production.");
-}
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
+if (isProd && DATA_DIR !== "/data") {
+  throw new Error("DATA_DIR must resolve to /data in production.");
+}
 const BACKUP_DIR = path.join(DATA_DIR, "backups");
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
+if (isProd) {
+  fs.accessSync(DATA_DIR, fs.constants.W_OK);
+  const writeProbe = path.join(DATA_DIR, `.write-check-${process.pid}`);
+  fs.writeFileSync(writeProbe, "");
+  fs.unlinkSync(writeProbe);
+}
 
-const db = new Database(path.join(DATA_DIR, "monaguillo.db"));
+const DB_FILE = path.join(DATA_DIR, "monaguillo.db");
+const db = new Database(DB_FILE);
 db.pragma("journal_mode = WAL");
 db.pragma("synchronous = FULL"); // survive a breaker flip
 db.pragma("foreign_keys = ON");
 db.pragma("busy_timeout = 5000");
-
-const version = db.pragma("user_version", { simple: true });
-const hasTables = db
-  .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='servers'")
-  .get();
-if (version === 0 && hasTables) {
-  throw new Error("Found a v1 database. Move it aside; v2 has a new schema.");
-}
 
 db.transaction(() => {
   db.exec(`
@@ -75,6 +74,35 @@ db.transaction(() => {
     );
   `);
 
+  const columns = (table) => new Set(db.pragma(`table_info(${table})`).map((column) => column.name));
+  const addColumn = (table, name, declaration) => {
+    if (!columns(table).has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
+  };
+  addColumn("servers", "birthday", "TEXT");
+  addColumn("servers", "parent_id", "INTEGER REFERENCES parents(id) ON DELETE SET NULL");
+  addColumn("servers", "public_ok", "INTEGER NOT NULL DEFAULT 0 CHECK (public_ok IN (0,1))");
+  addColumn("servers", "active", "INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))");
+  addColumn("servers", "affiliation", "TEXT NOT NULL DEFAULT ''");
+  addColumn("servers", "is_adult", "INTEGER NOT NULL DEFAULT 0 CHECK (is_adult IN (0,1))");
+  addColumn("servers", "assigned_mass", "TEXT NOT NULL DEFAULT ''");
+  addColumn("servers", "adult_phone", "TEXT");
+  addColumn("servers", "adult_email", "TEXT");
+  addColumn("servers", "adult_acknowledged", "INTEGER NOT NULL DEFAULT 0 CHECK (adult_acknowledged IN (0,1))");
+
+  const serverColumns = columns("servers");
+  if (serverColumns.has("parent_name") && serverColumns.has("parent_phone")) {
+    db.exec(`
+      INSERT OR IGNORE INTO parents (name, phone, birthday, show_birthday)
+      SELECT COALESCE(NULLIF(parent_name, ''), 'Family'), parent_phone,
+             ${serverColumns.has("parent_birthday") ? "parent_birthday" : "NULL"},
+             ${serverColumns.has("parent_show") ? "COALESCE(parent_show, 0)" : "0"}
+      FROM servers WHERE parent_phone IS NOT NULL AND trim(parent_phone) <> '';
+      UPDATE servers SET parent_id = (
+        SELECT id FROM parents WHERE parents.phone = servers.parent_phone
+      ) WHERE parent_id IS NULL AND parent_phone IS NOT NULL;
+    `);
+  }
+
   if (db.prepare("SELECT COUNT(*) AS n FROM tiers").get().n === 0) {
     const add = db.prepare("INSERT INTO tiers (name, min_hours, color) VALUES (?,?,?)");
     add.run("Acolyte", 0, "#94a3b8");
@@ -82,7 +110,7 @@ db.transaction(() => {
     add.run("Thurifer", 25, "#f59e0b");
     add.run("Master of Ceremonies", 50, "#eab308");
   }
-  db.pragma("user_version = 2");
+  if (db.pragma("user_version", { simple: true }) < 3) db.pragma("user_version = 3");
 }).immediate();
 
 const tierQuery = db.prepare("SELECT name, min_hours, color FROM tiers ORDER BY min_hours DESC");
@@ -100,9 +128,13 @@ function audit(action, targetId, detail = {}) {
 async function backupNow() {
   const file = path.join(BACKUP_DIR, `monaguillo-${new Date().toISOString().slice(0, 10)}.db`);
   await db.backup(file);
-  const old = fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith(".db")).sort().slice(0, -14);
+  const oldest = new Date(Date.now() - 13 * 86400e3).toISOString().slice(0, 10);
+  const old = fs.readdirSync(BACKUP_DIR).filter((f) => {
+    const match = /^monaguillo-(\d{4}-\d{2}-\d{2})\.db$/.exec(f);
+    return match && match[1] < oldest;
+  });
   for (const f of old) fs.unlinkSync(path.join(BACKUP_DIR, f));
   return file;
 }
 
-module.exports = { db, getTierForHours, audit, backupNow };
+module.exports = { db, getTierForHours, audit, backupNow, DATA_DIR, DB_FILE };

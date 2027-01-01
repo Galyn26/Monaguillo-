@@ -114,6 +114,7 @@ Copy `.env.example` to `.env` for local runs. Its `KIOSK_KEY` and `ADMIN_PASS` v
 
 ```bash
 cp .env.example .env
+
 # Edit .env with strong KIOSK_KEY (16+ chars) and ADMIN_PASS (12+ chars)
 npm install
 node --env-file=.env server.js

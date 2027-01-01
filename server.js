@@ -2,7 +2,7 @@ const express = require("express");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { db, getTierForHours, audit, backupNow } = require("./db");
+const { db, getTierForHours, audit, backupNow, DB_FILE } = require("./db");
 
 // ---------- Configuration (fail fast, no default secrets) ----------
 const { KIOSK_KEY = "", ADMIN_PASS = "" } = process.env;
@@ -11,7 +11,7 @@ if (KIOSK_KEY.length < 16 || ADMIN_PASS.length < 12) {
 }
 const PORT = process.env.PORT || 3000;
 const TZ = process.env.PARISH_TZ || "America/New_York";
-new Intl.DateTimeFormat("en-US", { timeZone: TZ }); // throws on a bad zone
+const zoneNameFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, timeZoneName: "short" });
 const COOLDOWN_MIN = Number(process.env.PUNCH_COOLDOWN_MIN || 75);
 const MAX_PER_DAY = Number(process.env.MAX_PUNCHES_PER_DAY || 4);
 if (!(COOLDOWN_MIN >= 1) || !(MAX_PER_DAY >= 1)) throw new Error("Bad punch limits.");
@@ -80,7 +80,12 @@ const pinLimit = limiter(10, 5 * 60e3);
 const authLimit = limiter(5, 15 * 60e3);
 
 const dateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
-const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" });
+const timeFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: TZ, year: "numeric", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit", timeZoneName: "short"
+});
+const parishTimeLabel = (date = new Date()) =>
+  `${TZ} (${zoneNameFmt.formatToParts(date).find((part) => part.type === "timeZoneName").value})`;
 const localDate = (d) => dateFmt.format(d); // YYYY-MM-DD
 
 function text(v, label, max = 50, required = true) {
@@ -152,7 +157,7 @@ app.post("/api/kiosk/pair", (req, res) => {
   setCookie(res, "kiosk", kioskToken(), 400 * 864e5);
   res.json({ ok: true });
 });
-app.get("/api/kiosk/status", requireKiosk, (req, res) => res.json({ ok: true }));
+app.get("/api/kiosk/status", requireKiosk, (req, res) => res.json({ ok: true, timezone: TZ }));
 app.post("/api/admin/login", (req, res) => {
   secretLogin(req, req.body?.password, ADMIN_PASS);
   for (const [k, exp] of sessions) if (exp < Date.now()) sessions.delete(k);
@@ -220,7 +225,10 @@ app.post("/api/punch", requireKiosk, (req, res) => {
     throw e;
   }
   const totalHours = totalFor(server.id);
-  res.json({ logId, server: { first_name: server.first_name }, addedHours: 1, totalHours, tier: getTierForHours(totalHours) });
+  res.json({
+    logId, server: { first_name: server.first_name, assigned_mass: server.assigned_mass },
+    addedHours: 1, totalHours, tier: getTierForHours(totalHours)
+  });
 });
 
 // "Not me?" - only the device holding the random request id can undo, for 3 minutes.
@@ -311,7 +319,7 @@ admin.get("/overview", (req, res) => {
   const rejected = db.prepare(
     "SELECT at, detail FROM audit_log WHERE action='offline_rejected' ORDER BY id DESC LIMIT 10"
   ).all().map((r) => ({ when: timeFmt.format(new Date(r.at)), detail: r.detail }));
-  res.json({ servers, logs, rejected });
+  res.json({ servers, logs, rejected, timezone: TZ, timezone_label: parishTimeLabel() });
 });
 
 const saveServer = db.transaction((id, body) => {
@@ -324,10 +332,24 @@ const saveServer = db.transaction((id, body) => {
     if (!/^\d{4}$/.test(pin) || weakPin(pin)) fail(400, "Choose 4 digits that are not a simple pattern.");
     if (db.prepare("SELECT 1 FROM servers WHERE pin=?").get(pin)) fail(409, "PIN already in use.");
   }
-  let parentId = null;
-  const tel = phone(body.parent_phone);
-  if (tel) {
-    const name = text(body.parent_name, "Parent name", 80, false);
+  const isAdult = body.is_adult === true || body.is_adult === 1 || body.is_adult === "true";
+  const affiliation = text(body.affiliation, "Affiliation", 80, false);
+  const assignedMass = text(body.assigned_mass, "Assigned Mass", 80, false);
+  let parentId = old?.parent_id ?? null;
+  let adultPhone = old?.adult_phone ?? null;
+  let adultEmail = old?.adult_email ?? null;
+  let adultAcknowledged = old?.adult_acknowledged ?? 0;
+  if (isAdult) {
+    adultPhone = phone(body.adult_phone);
+    adultEmail = text(body.adult_email, "Adult email", 254, false).toLowerCase() || null;
+    if (adultEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adultEmail)) fail(400, "Enter a valid adult email.");
+    if (!adultPhone && !adultEmail) fail(400, "Adult phone or email is required.");
+    if (body.adult_acknowledged !== true) fail(400, "Adult volunteer acknowledgment is required.");
+    adultAcknowledged = 1;
+  } else {
+    const tel = phone(body.parent_phone);
+    const name = text(body.parent_name, "Guardian name", 80, false);
+    if (!tel || !name) fail(400, "Guardian name and phone are required for servers under 18.");
     const bday = mmdd(body.parent_birthday);
     const show = body.parent_show ? 1 : 0;
     const p = db.prepare("SELECT * FROM parents WHERE phone=?").get(tel);
@@ -338,18 +360,23 @@ const saveServer = db.transaction((id, body) => {
         name || p.name, old ? bday : bday || p.birthday, old ? show : show || p.show_birthday, p.id);
     } else {
       parentId = db.prepare("INSERT INTO parents (name, phone, birthday, show_birthday) VALUES (?,?,?,?)")
-        .run(name || `${last} Family`, tel, bday, show).lastInsertRowid;
+        .run(name, tel, bday, show).lastInsertRowid;
     }
   }
-  const values = [first, last, mmdd(body.server_birthday), parentId, body.public_ok ? 1 : 0];
+  const values = [
+    first, last, mmdd(body.server_birthday), parentId, body.public_ok ? 1 : 0,
+    affiliation, isAdult ? 1 : 0, assignedMass, adultPhone, adultEmail, adultAcknowledged
+  ];
   if (old) {
-    db.prepare("UPDATE servers SET first_name=?, last_name=?, birthday=?, parent_id=?, public_ok=? WHERE id=?").run(...values, old.id);
-    db.prepare("DELETE FROM parents WHERE id NOT IN (SELECT parent_id FROM servers WHERE parent_id IS NOT NULL)").run();
+    db.prepare(`UPDATE servers SET first_name=?, last_name=?, birthday=?, parent_id=?, public_ok=?,
+      affiliation=?, is_adult=?, assigned_mass=?, adult_phone=?, adult_email=?, adult_acknowledged=? WHERE id=?`)
+      .run(...values, old.id);
     audit("server_edit", old.id);
     return { id: old.id };
   }
-  const newId = db.prepare("INSERT INTO servers (first_name,last_name,birthday,parent_id,public_ok,pin) VALUES (?,?,?,?,?,?)")
-    .run(...values, pin).lastInsertRowid;
+  const newId = db.prepare(`INSERT INTO servers
+    (first_name,last_name,birthday,parent_id,public_ok,affiliation,is_adult,assigned_mass,adult_phone,adult_email,adult_acknowledged,pin)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(...values, pin).lastInsertRowid;
   audit("server_add", newId);
   return { id: newId, pin };
 });
@@ -376,7 +403,6 @@ admin.delete("/servers/:id", (req, res) => {
   if (req.body?.confirm !== s.first_name) fail(400, "Type the first name exactly to confirm.");
   db.transaction(() => {
     db.prepare("DELETE FROM servers WHERE id=?").run(s.id);
-    db.prepare("DELETE FROM parents WHERE id NOT IN (SELECT parent_id FROM servers WHERE parent_id IS NOT NULL)").run();
     audit("server_erase", s.id);
   })();
   res.json({ ok: true });
@@ -437,7 +463,7 @@ admin.get("/export.csv", (req, res) => {
        AND (@from IS NULL OR l.service_date>=@from) AND (@to IS NULL OR l.service_date<=@to)
      ORDER BY s.last_name, s.first_name, l.punched_at`
   ).all({ sid: Number(req.query.server_id) || null, from: day(req.query.from), to: day(req.query.to) });
-  const head = ["id", "service_date", "recorded_local", "source", "first_name", "last_name", "hours", "note"];
+  const head = ["id", "service_date", `recorded_at (${TZ})`, "source", "first_name", "last_name", "hours", "note"];
   const lines = rows.map((r) => [r.id, r.service_date,
     r.source === "admin" ? "" : timeFmt.format(new Date(r.punched_at)),
     r.source, r.first_name, r.last_name, r.hours, r.note].map(cell).join(","));
@@ -701,6 +727,8 @@ tbody tr:hover td{background:rgba(212,175,99,.045)}
   display:inline-block;padding:3px 10px;border-radius:999px;color:#140f0b;
   font-weight:700;font-size:.72rem;letter-spacing:.03em;box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
 }
+.adult-badge{margin-left:7px;background:#e3be72}
+.timezone-badge{display:inline-block;padding:5px 10px;border:1px solid var(--brass-line-soft);border-radius:999px;margin:0 0 10px}
 .empty-note{
   text-align:center;padding:24px 16px;color:var(--parchment);font-family:var(--serif);font-style:italic;
   background:rgba(16,12,9,.45);border:1px dashed var(--brass-line);border-radius:10px;
@@ -965,7 +993,7 @@ app.get("/kiosk", (req, res) => page(res, "Monaguillo Kiosk", `${header("kiosk",
 <div class="kiosk">${mascots}
   <div class="kiosk-panel">
     <div id="pair" hidden><h2>Pair This Device</h2><p class="kiosk-sub">Sacristy Key Required</p><input type="password" id="key" placeholder="Kiosk key"><button id="pairBtn">Pair Kiosk</button></div>
-    <div id="main"><h2>Enter Server PIN</h2><p class="kiosk-sub">Logs +1.0 Service Hour</p><div id="display" aria-live="polite" aria-label="0 of 4 digits entered"><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span></div><div id="pad"></div></div>
+    <div id="main"><h2>Enter Server PIN</h2><p class="kiosk-sub">Logs +1.0 Service Hour</p><p class="kicker timezone-badge">Parish time: ${parishTimeLabel()}</p><div id="display" aria-live="polite" aria-label="0 of 4 digits entered"><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span><span class="pin-dot">-</span></div><div id="pad"></div></div>
     <div id="status" role="status"></div>
     <button id="undo" class="btn-ghost" hidden>Not me? Undo</button>
     <p id="pending"></p>
@@ -1088,7 +1116,8 @@ async function submit(){
     const d=await api("/api/punch","POST",item);
     lastId=item.request_id;
     playSound("celebrate");
-    show("Welcome, "+d.server.first_name+"! +1.0 hr ("+d.totalHours+"h, "+d.tier.name+")","success","celebrate",true);
+    show("Welcome, "+d.server.first_name+"! +1.0 hr ("+d.totalHours+"h, "+d.tier.name+")"+
+      (d.server.assigned_mass?" · Assigned Mass: "+d.server.assigned_mass:""),"success","celebrate",true);
   }catch(e){
     if(e.status===401){playSound("error");needPair();show("Pair this device first.","error","shake");}
     else if(!e.status||e.status>=500){playSound("error");writeQueue([...readQueue(),{...item,queued_at:at}]);
@@ -1134,16 +1163,30 @@ app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `${header("admin")
           <div class="field"><label for="first_name">First name</label><input id="first_name" placeholder="First name"></div>
           <div class="field"><label for="last_name">Last name</label><input id="last_name" placeholder="Last name"></div>
           <div class="field"><label for="server_birthday">Birthday (MM-DD)</label><input id="server_birthday" placeholder="Server B-day MM-DD"></div>
+          <div class="field"><label for="age_group">Registration path</label><select id="age_group"><option value="minor">Under 18</option><option value="adult">18 and older</option></select></div>
         </fieldset>
         <fieldset class="form-group">
-          <legend>Family &amp; Consent</legend>
-          <div class="field"><label for="parent_name">Parent or family name</label><input id="parent_name" placeholder="Parent name"></div>
-          <div class="field"><label for="parent_phone">Parent phone</label><input id="parent_phone" placeholder="Parent phone" type="tel"></div>
-          <div class="field"><label for="parent_birthday">Parent birthday (MM-DD)</label><input id="parent_birthday" placeholder="Parent B-day MM-DD"></div>
+          <legend>Affiliation &amp; Mass</legend>
+          <div class="field"><label for="affiliation">Affiliation</label><input id="affiliation" list="affiliationOptions" placeholder="Parishioner, School, Youth Group...">
+            <datalist id="affiliationOptions"><option value="Parishioner"><option value="School"><option value="Youth Group"><option value="Family / Ministry"></datalist></div>
+          <div class="field"><label for="assigned_mass">Assigned Mass</label><input id="assigned_mass" list="massOptions" placeholder="Select or enter a Mass">
+            <datalist id="massOptions"><option value="Saturday 5:00 PM"><option value="Sunday 8:00 AM"><option value="Sunday 10:30 AM"><option value="Sunday 12:30 PM"><option value="Bilingual / Spanish"><option value="Flexible / Sub"></datalist></div>
           <div class="consent-list">
             <label class="check"><input type="checkbox" id="public_ok"><span>Consent on file: show server on public board</span></label>
-            <label class="check"><input type="checkbox" id="parent_show"><span>Parent consents to birthday listing</span></label>
           </div>
+        </fieldset>
+        <fieldset class="form-group" id="guardianFields">
+          <legend>Guardian contact (under 18)</legend>
+          <div class="field"><label for="parent_name">Guardian name</label><input id="parent_name" placeholder="Parent or guardian name"></div>
+          <div class="field"><label for="parent_phone">Guardian phone</label><input id="parent_phone" placeholder="Guardian phone" type="tel"></div>
+          <div class="field"><label for="parent_birthday">Guardian birthday (MM-DD)</label><input id="parent_birthday" placeholder="Guardian birthday MM-DD"></div>
+          <label class="check"><input type="checkbox" id="parent_show"><span>Guardian consents to birthday listing</span></label>
+        </fieldset>
+        <fieldset class="form-group" id="adultFields" hidden>
+          <legend>Adult contact &amp; acknowledgment (18+)</legend>
+          <div class="field"><label for="adult_phone">Adult phone</label><input id="adult_phone" placeholder="Adult phone" type="tel"></div>
+          <div class="field"><label for="adult_email">Adult email</label><input id="adult_email" placeholder="Adult email" type="email"></div>
+          <label class="check"><input type="checkbox" id="adult_acknowledged"><span>I acknowledge adult volunteer / Safe Environment requirements</span></label>
         </fieldset>
         <fieldset class="form-group">
           <legend>PIN</legend>
@@ -1159,14 +1202,19 @@ app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `${header("admin")
 
     <section class="card">
       <div class="card-head"><h3>Roster</h3><span class="kicker">Servers &amp; PINs</span></div>
+      <div class="toolbar">
+        <select id="affiliationFilter" aria-label="Filter by affiliation"><option value="">All affiliations</option></select>
+        <select id="massFilter" aria-label="Filter by assigned Mass"><option value="">All assigned Masses</option></select>
+      </div>
       <table>
-        <thead><tr><th>Server</th><th>PIN</th><th>Parent</th><th>Hours</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Server</th><th>PIN</th><th>Affiliation</th><th>Assigned Mass</th><th>Hours</th><th>Actions</th></tr></thead>
         <tbody id="servers"></tbody>
       </table>
     </section>
 
     <section class="card">
       <div class="card-head"><h3>Service log</h3><span class="kicker">Ledger &amp; Exports</span></div>
+      <p class="kicker timezone-badge" id="adminTimezone">Parish time: ${parishTimeLabel()}</p>
       <div class="toolbar">
         <select id="filter" aria-label="Filter by server"></select>
         <input type="date" id="from" aria-label="From">
@@ -1181,7 +1229,7 @@ app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `${header("admin")
         <button id="addLog">Add entry for selected server</button>
       </div>
       <table class="log-table">
-        <thead><tr><th>When</th><th>Server</th><th>Hours</th><th>Note</th><th>Actions</th></tr></thead>
+        <thead><tr><th>When (Parish Time)</th><th>Server</th><th>Hours</th><th>Note</th><th>Actions</th></tr></thead>
         <tbody id="logs"></tbody>
       </table>
     </section>
@@ -1196,33 +1244,65 @@ app.get("/admin", (req, res) => page(res, "Monaguillo Admin", `${header("admin")
     </div>
   </div>
 </div>`, `
-const FIELDS=["first_name","last_name","pin","server_birthday","parent_name","parent_phone","parent_birthday"];
+const FIELDS=["first_name","last_name","pin","server_birthday","affiliation","assigned_mass",
+  "parent_name","parent_phone","parent_birthday","adult_phone","adult_email"];
 let editing=null;
 const btn=(label,fn,cls="")=>{const b=h("button",{textContent:label,className:cls?("btn-sm "+cls):"btn-sm"});b.onclick=()=>run(fn);return b;};
 async function run(fn){try{await fn();}catch(e){alert(e.message);if(e.status===401){$("app").hidden=true;$("login").hidden=false;}}}
-function reset(){editing=null;FIELDS.forEach(f=>$(f).value="");$("public_ok").checked=$("parent_show").checked=false;$("pin").disabled=false;$("formTitle").textContent="Add server";}
+function updateAgeFields(){$("guardianFields").hidden=$("age_group").value==="adult";$("adultFields").hidden=$("age_group").value!=="adult";}
+function reset(){editing=null;FIELDS.forEach(f=>$(f).value="");$("age_group").value="minor";updateAgeFields();
+  $("public_ok").checked=$("parent_show").checked=$("adult_acknowledged").checked=false;$("pin").disabled=false;$("formTitle").textContent="Add server";}
 function edit(s){editing=s.id;$("first_name").value=s.first_name;$("last_name").value=s.last_name;$("pin").value="";$("pin").disabled=true;
   $("server_birthday").value=s.birthday||"";$("parent_name").value=s.parent_name||"";$("parent_phone").value=s.parent_phone||"";$("parent_birthday").value=s.parent_birthday||"";
-  $("public_ok").checked=!!s.public_ok;$("parent_show").checked=!!s.parent_show;$("formTitle").textContent="Edit "+s.first_name;scrollTo(0,0);}
+  $("affiliation").value=s.affiliation||"";$("assigned_mass").value=s.assigned_mass||"";
+  $("adult_phone").value=s.adult_phone||"";$("adult_email").value=s.adult_email||"";
+  $("age_group").value=s.is_adult?"adult":"minor";updateAgeFields();
+  $("public_ok").checked=!!s.public_ok;$("parent_show").checked=!!s.parent_show;
+  $("adult_acknowledged").checked=!!s.adult_acknowledged;$("formTitle").textContent="Edit "+s.first_name;scrollTo(0,0);}
+function fillFilter(id,label,values,current){
+  const opts=[h("option",{value:"",textContent:label})];
+  if(values.includes(""))opts.push(h("option",{value:"__empty__",textContent:"Unspecified"}));
+  opts.push(...values.filter(Boolean).sort((a,b)=>a.localeCompare(b)).map(v=>h("option",{value:v,textContent:v})));
+  $(id).replaceChildren(...opts);$(id).value=current;
+}
 async function refresh(){
   const sid=$("filter").value;
   const d=await api("/api/admin/overview"+(sid?"?server_id="+sid:""));
   $("login").hidden=true;$("app").hidden=false;
+  $("adminTimezone").textContent="Parish time: "+d.timezone_label;
   $("filter").replaceChildren(h("option",{value:"",textContent:"All servers"}),...d.servers.map(s=>h("option",{value:s.id,textContent:s.first_name+" "+s.last_name})));
   $("filter").value=sid;
+  const affiliationFilter=$("affiliationFilter").value,massFilter=$("massFilter").value;
+  fillFilter("affiliationFilter","All affiliations",[...new Set(d.servers.map(s=>s.affiliation||""))],affiliationFilter);
+  fillFilter("massFilter","All assigned Masses",[...new Set(d.servers.map(s=>s.assigned_mass||""))],massFilter);
   if(!d.servers.length){
-    $("servers").replaceChildren(h("tr",null,h("td",{colSpan:5},h("div",{className:"empty-note",textContent:"No altar servers on the roster yet. Add your first server above."}))));
+    $("servers").replaceChildren(h("tr",null,h("td",{colSpan:6},h("div",{className:"empty-note",textContent:"No altar servers on the roster yet. Add your first server above."}))));
   }else{
-    $("servers").replaceChildren(...d.servers.map(s=>h("tr",null,
-      h("td",{textContent:s.first_name+" "+s.last_name+(s.active?"":" (inactive)")}),
-      h("td",null,h("span",{className:"pin-pill",textContent:s.pin})),
-      h("td",{textContent:(s.parent_name||"-")+" "+(s.parent_phone||"")}),
-      h("td",{className:"hours-cell",textContent:s.total_hours}),
-      h("td",null,h("div",{className:"actions"},
+    const visible=d.servers.filter(s=>
+      (!affiliationFilter||(affiliationFilter==="__empty__"?!s.affiliation:s.affiliation===affiliationFilter))&&
+      (!massFilter||(massFilter==="__empty__"?!s.assigned_mass:s.assigned_mass===massFilter)));
+    if(!visible.length){
+      $("servers").replaceChildren(h("tr",null,h("td",{colSpan:6},h("div",{className:"empty-note",textContent:"No servers match these roster filters."}))));
+    }else{
+      const groups=new Map();
+      for(const s of visible){const group=s.affiliation||"Unspecified";if(!groups.has(group))groups.set(group,[]);groups.get(group).push(s);}
+      const rows=[...groups.entries()].sort(([a],[b])=>a.localeCompare(b)).flatMap(([group,servers])=>[
+        h("tr",{className:"group-row"},h("th",{colSpan:6,textContent:group})),
+        ...servers.map(s=>h("tr",null,
+          h("td",null,...[h("span",{textContent:s.first_name+" "+s.last_name+(s.active?"":" (inactive)")}),
+            ...(s.is_adult?[h("span",{className:"badge adult-badge",textContent:"18+ Adult"})]:[])]),
+          h("td",null,h("span",{className:"pin-pill",textContent:s.pin})),
+          h("td",{textContent:s.affiliation||"-"}),
+          h("td",{textContent:s.assigned_mass||"-"}),
+          h("td",{className:"hours-cell",textContent:s.total_hours}),
+          h("td",null,h("div",{className:"actions"},
         btn("Edit",async()=>edit(s),"btn-ghost"),
         btn("New PIN",async()=>{if(!confirm("Replace this PIN?"))return;const r=await api("/api/admin/servers/"+s.id+"/reset-pin","POST",{});alert("New PIN: "+r.pin);await refresh();},"btn-ghost"),
         btn(s.active?"Deactivate":"Reactivate",async()=>{await api("/api/admin/servers/"+s.id+"/active","POST",{active:!s.active});await refresh();},"btn-ghost"),
-        btn("Erase",async()=>{const c=prompt("Permanently erase all data. Type "+s.first_name);if(c===null)return;await api("/api/admin/servers/"+s.id,"DELETE",{confirm:c});$("filter").value="";await refresh();},"btn-danger"))))));
+        btn("Erase",async()=>{const c=prompt("Permanently erase all data. Type "+s.first_name);if(c===null)return;await api("/api/admin/servers/"+s.id,"DELETE",{confirm:c});$("filter").value="";await refresh();},"btn-danger")))))
+      ]);
+      $("servers").replaceChildren(...rows);
+    }
   }
   if(!d.logs.length){
     $("logs").replaceChildren(h("tr",null,h("td",{colSpan:5},h("div",{className:"empty-note",textContent:"No service log entries recorded for this selection."}))));
@@ -1247,10 +1327,14 @@ async function refresh(){
   }
 }
 $("loginBtn").onclick=()=>run(async()=>{await api("/api/admin/login","POST",{password:$("pass").value});$("pass").value="";await refresh();});
-$("save").onclick=()=>run(async()=>{const body={public_ok:$("public_ok").checked,parent_show:$("parent_show").checked};FIELDS.forEach(f=>body[f]=$(f).value);
+$("age_group").onchange=updateAgeFields;
+$("save").onclick=()=>run(async()=>{const body={public_ok:$("public_ok").checked,parent_show:$("parent_show").checked,
+  is_adult:$("age_group").value==="adult",adult_acknowledged:$("adult_acknowledged").checked};FIELDS.forEach(f=>body[f]=$(f).value);
   const r=await api("/api/admin/servers"+(editing?"/"+editing:""),editing?"PUT":"POST",body);if(r.pin)alert("PIN: "+r.pin);reset();await refresh();});
 $("cancel").onclick=reset;
 $("filter").onchange=()=>run(refresh);
+$("affiliationFilter").onchange=()=>run(refresh);
+$("massFilter").onchange=()=>run(refresh);
 $("addLog").onclick=()=>run(async()=>{if(!$("filter").value)throw new Error("Select a server first.");
   await api("/api/admin/logs","POST",{server_id:$("filter").value,service_date:$("mdate").value,hours:$("mhours").value,note:$("mnote").value});$("mnote").value="";await refresh();});
 $("csv").onclick=()=>{location.href="/api/admin/export.csv?"+new URLSearchParams({server_id:$("filter").value,from:$("from").value,to:$("to").value});};
@@ -1267,6 +1351,7 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+  console.log(`SQLite database: ${DB_FILE}`);
   const http = app.listen(PORT, (err) => {
     if (err) throw err;
     console.log(`Monaguillo listening on port ${PORT} (${TZ})`);
