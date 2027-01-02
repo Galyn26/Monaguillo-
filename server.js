@@ -259,21 +259,42 @@ function daysUntil(md, today) {
 
 app.get("/api/board", (req, res) => {
   const rows = db.prepare(
-    `SELECT s.first_name, s.last_name, s.birthday, COALESCE(SUM(l.hours),0) AS hours
+    `SELECT s.first_name, s.last_name, s.birthday, s.assigned_mass, s.is_mentor, s.is_adult,
+       COALESCE(SUM(l.hours),0) AS hours
      FROM servers s LEFT JOIN service_logs l ON l.server_id=s.id AND l.voided_at IS NULL
-     WHERE s.active=1 AND s.public_ok=1 AND s.is_mentor=0
+     WHERE s.active=1 AND s.public_ok=1
      GROUP BY s.id ORDER BY hours DESC, s.first_name COLLATE NOCASE`
   ).all();
   const base = (f, l, n = 1) => `${f} ${[...l].slice(0, n).join("")}.`;
-  const count = {};
-  for (const r of rows) count[base(r.first_name, r.last_name)] = (count[base(r.first_name, r.last_name)] || 0) + 1;
-  const label = (r) => base(r.first_name, r.last_name, count[base(r.first_name, r.last_name)] > 1 ? 2 : 1);
+  const counts = new Map();
+  for (const r of rows) {
+    const key = base(r.first_name, r.last_name);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const label = (r) => {
+    const key = base(r.first_name, r.last_name);
+    return base(r.first_name, r.last_name, counts.get(key) > 1 ? 2 : 1);
+  };
 
-  let rank = 0;
-  const leaderboard = rows.map((r, i) => {
-    if (i === 0 || r.hours !== rows[i - 1].hours) rank = i + 1; // ties share a rank
-    return { rank, name: label(r), hours: r.hours, tier: getTierForHours(r.hours) };
-  });
+  const rankRows = (servers) => {
+    let rank = 0;
+    return servers.map((r, i) => {
+      if (i === 0 || r.hours !== servers[i - 1].hours) rank = i + 1;
+      return { rank, name: label(r), hours: r.hours, tier: getTierForHours(r.hours) };
+    });
+  };
+  const leaderboard = rankRows(rows.filter((r) => !r.is_mentor));
+  const mentorLeaderboard = rankRows(rows.filter((r) => r.is_mentor));
+  const massBoard = ASSIGNED_MASSES.map((mass) => ({
+    mass,
+    servers: rows.filter((r) => r.assigned_mass === mass)
+      .sort((a, b) => a.first_name.localeCompare(b.first_name) || a.last_name.localeCompare(b.last_name))
+      .map((r) => ({
+        name: label(r),
+        is_mentor: Boolean(r.is_mentor),
+        is_adult: Boolean(r.is_adult)
+      }))
+  }));
 
   const parents = db.prepare(
     `SELECT DISTINCT p.id, p.name, p.birthday FROM parents p JOIN servers s ON s.parent_id=p.id
@@ -290,7 +311,7 @@ app.get("/api/board", (req, res) => {
     ...parents.map((p) => ({ label: `${shortName(p.name)} (Parent)`, mmdd: p.birthday }))
   ].map((b) => ({ ...b, days: daysUntil(b.mmdd, today) }))
     .filter((b) => b.days <= 60).sort((a, b) => a.days - b.days);
-  res.json({ leaderboard, birthdays });
+  res.json({ leaderboard, mentor_leaderboard: mentorLeaderboard, mass_board: massBoard, birthdays });
 });
 
 // ---------- Admin API ----------
@@ -753,6 +774,16 @@ tbody tr:hover td{background:rgba(212,175,99,.045)}
 
 /* Board two-column layout */
 .board-grid{display:grid;grid-template-columns:1.55fr 1fr;gap:18px;align-items:start}
+.mass-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}
+.mass-group{min-width:0;padding:10px;border:1px solid var(--brass-line-soft);border-radius:9px;background:rgba(16,12,9,.32)}
+.mass-group h3{margin:0 0 7px;color:var(--brass-bright);font-size:.76rem;line-height:1.35}
+.mass-server-list{list-style:none;padding:0;margin:0}
+.mass-server-list li{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-top:1px solid rgba(212,175,99,.1)}
+.mass-name{font-size:.8rem;white-space:nowrap}
+.mass-tags{display:flex;gap:4px;flex-shrink:0}
+.mass-tag{font-size:.54rem;padding:2px 6px;letter-spacing:0}
+.mentor-tag{background:#c084fc}.adult-tag{background:#e3be72}
+.mass-empty{margin:0;color:var(--muted);font-size:.74rem;font-style:italic}
 @media(max-width:780px){.board-grid{grid-template-columns:1fr}.candle{display:none}.sacristy-stage{padding:18px 14px 14px}.sprite svg{width:92px;height:106px}}
 
 /* Forms & Buttons */
@@ -897,38 +928,65 @@ app.get("/", (req, res) => page(res, "Monaguillo Board", `${header("board")}
       <ul id="bdays" class="bday-list"></ul>
     </section>
   </div>
+  <div class="board-grid">
+    <section class="card">
+      <div class="card-head"><h2>Mentor Leaderboard</h2><span class="kicker">Veteran Servers</span></div>
+      <table>
+        <thead><tr><th>#</th><th>Mentor</th><th>Tier</th><th>Hours</th></tr></thead>
+        <tbody id="mentorBoard"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Assigned Mass Board</h2><span class="kicker">Parish Schedule</span></div>
+      <div id="massBoard" class="mass-board"></div>
+    </section>
+  </div>
 </div>`, `
-let lastBoardSig="",lastBdaySig="";
+let lastBoardSig="",lastMentorSig="",lastMassSig="",lastBdaySig="";
 playSprites("idle");
 function staggerIn(nodes){
   if(!A||prefersReduced()||!nodes.length)return;
   A.set(nodes,{opacity:0,translateY:14});
   A.animate(nodes,{opacity:[0,1],translateY:[14,0],duration:460,delay:A.stagger(55),ease:"outCubic"});
 }
+function renderRanking(target,rows,emptyText){
+  const nodes=rows.length?rows.map(r=>{
+    const badge=h("span",{className:"badge",textContent:r.tier.name});badge.style.background=r.tier.color;
+    return h("tr",null,h("td",{className:"rank-cell",textContent:r.rank}),
+      h("td",{textContent:r.name}),h("td",null,badge),
+      h("td",{className:"hours-cell",textContent:r.hours+"h"}));
+  }):[h("tr",null,h("td",{colSpan:4},h("div",{className:"empty-note",textContent:emptyText})))];
+  $(target).replaceChildren(...nodes);staggerIn(nodes);
+}
+function renderMassBoard(groups){
+  const cards=groups.map(group=>{
+    const servers=group.servers.length?h("ul",{className:"mass-server-list"},
+      ...group.servers.map(server=>h("li",null,
+        h("span",{className:"mass-name",textContent:server.name}),
+        h("span",{className:"mass-tags"},
+          ...(server.is_mentor?[h("span",{className:"badge mass-tag mentor-tag",textContent:"Mentor"})]:[]),
+          ...(server.is_adult?[h("span",{className:"badge mass-tag adult-tag",textContent:"18+"})]:[]))))):
+      h("p",{className:"mass-empty",textContent:"No servers assigned"});
+    return h("section",{className:"mass-group"},h("h3",{textContent:group.mass}),servers);
+  });
+  $("massBoard").replaceChildren(...cards);staggerIn(cards);
+}
 async function load(){
   try{
     const d=await api("/api/board");
     const boardSig=JSON.stringify(d.leaderboard);
+    const mentorSig=JSON.stringify(d.mentor_leaderboard);
+    const massSig=JSON.stringify(d.mass_board);
     const bdaySig=JSON.stringify(d.birthdays);
     if(boardSig!==lastBoardSig){
-      if(!d.leaderboard.length){
-        const emptyRow=h("tr",null,h("td",{colSpan:4},h("div",{className:"empty-note",textContent:"No altar servers have opted in to the public board yet. The ledger awaits its first consented entry."})));
-        $("board").replaceChildren(emptyRow);
-        staggerIn([emptyRow]);
-      }else{
-        const rows=d.leaderboard.map(r=>{
-          const b=h("span",{className:"badge",textContent:r.tier.name}); b.style.background=r.tier.color;
-          return h("tr",null,
-            h("td",{className:"rank-cell",textContent:r.rank}),
-            h("td",{textContent:r.name}),
-            h("td",null,b),
-            h("td",{className:"hours-cell",textContent:r.hours+"h"}));
-        });
-        $("board").replaceChildren(...rows);
-        staggerIn(rows);
-      }
+      renderRanking("board",d.leaderboard,"No altar servers have opted in to the public board yet. The ledger awaits its first consented entry.");
       lastBoardSig=boardSig;
     }
+    if(mentorSig!==lastMentorSig){
+      renderRanking("mentorBoard",d.mentor_leaderboard,"No mentors have opted in to the public board yet.");
+      lastMentorSig=mentorSig;
+    }
+    if(massSig!==lastMassSig){renderMassBoard(d.mass_board);lastMassSig=massSig;}
     if(bdaySig!==lastBdaySig){
       if(!d.birthdays.length){
         const emptyItem=h("li",{className:"empty-item"},h("div",{className:"empty-note",textContent:"No upcoming birthdays recorded in the next 60 days."}));

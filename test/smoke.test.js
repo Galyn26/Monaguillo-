@@ -146,7 +146,9 @@ test("end to end", async (t) => {
   assert.equal((await call("/api/admin/servers", "POST", {
     ...kid, pin: "5393", assigned_mass: "Sunday 10:30 AM"
   })).status, 400);
-  assert.equal((await call("/api/admin/servers", "POST", kid)).status, 409);
+  assert.equal((await call("/api/admin/servers", "POST", {
+    ...kid, first_name: "Duplicate", last_name: "Pin"
+  })).status, 409);
   assert.equal((await call("/api/admin/servers", "POST", { ...kid, pin: "1111" })).status, 400);
   assert.equal((await call("/api/admin/servers", "POST", {
     first_name: "No", last_name: "Guardian", pin: "6393"
@@ -225,14 +227,21 @@ test("end to end", async (t) => {
   const editedYouth = editedRoster.data.servers.find((server) => server.id === sid);
   assert.equal(editedYouth.is_mentor, 1);
   assert.equal(editedYouth.assigned_mass, "Sunday 11:00 AM (English)");
-  assert.equal((await call("/api/board")).data.leaderboard.length, 0);
+  const publicBoard = await call("/api/board");
+  assert.equal(publicBoard.data.leaderboard.length, 0);
+  assert.equal(publicBoard.data.mentor_leaderboard[0].name, "=Mateo R.");
+  assert.deepEqual(publicBoard.data.mass_board.map((group) => group.mass), ASSIGNED_MASSES);
+  const assignedMass = publicBoard.data.mass_board.find((group) => group.mass === "Sunday 11:00 AM (English)");
+  assert.deepEqual(assignedMass.servers, [{ name: "=Mateo R.", is_mentor: true, is_adult: false }]);
   const adultRoster = editedRoster.data.servers.find((server) => server.id === adult.data.id);
   assert.equal(adultRoster.is_adult, 1);
   assert.equal(adultRoster.adult_acknowledged, 1);
   assert.equal((await call(`/api/admin/servers/${sid}`, "PUT", {
     ...kid, assigned_mass: "Sunday 11:00 AM (English)", is_mentor: false, public_ok: true
   })).status, 200);
-  assert.equal((await call("/api/board")).data.leaderboard[0].name, "=Mateo R.");
+  const normalBoard = await call("/api/board");
+  assert.equal(normalBoard.data.leaderboard[0].name, "=Mateo R.");
+  assert.equal(normalBoard.data.mentor_leaderboard.length, 0);
   const reset = await call(`/api/admin/servers/${sid}/reset-pin`, "POST", {});
   assert.match(reset.data.pin, /^\d{4}$/);
   await call(`/api/admin/servers/${sid}/active`, "POST", { active: false });
@@ -241,6 +250,14 @@ test("end to end", async (t) => {
   assert.ok(db.prepare("SELECT 1 FROM parents WHERE phone=?").get("3055550100"));
 
   for (const page of ["/", "/kiosk", "/admin", "/healthz"]) assert.equal((await call(page)).status, 200);
+  const homePage = (await call("/")).data;
+  assert.match(homePage, /Mentor Leaderboard/);
+  assert.match(homePage, /Assigned Mass Board/);
+  assert.match(homePage, /id="massBoard"/);
+  const homeScript = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(homePage)?.[1];
+  assert.ok(homeScript);
+  assert.doesNotThrow(() => new vm.Script(homeScript));
+  assert.match(homePage, /white-space:nowrap/);
   const kioskPage = (await call("/kiosk")).data;
   assert.match(kioskPage, /Parish time: America\/New_York/);
   assert.match(kioskPage, /className:"badge tier-badge"/);
