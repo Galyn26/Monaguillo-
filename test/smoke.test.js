@@ -12,7 +12,7 @@ process.env.KIOSK_KEY = "test-kiosk-key-123456";
 process.env.ADMIN_PASS = "test-admin-pass";
 process.env.PARISH_TZ = "America/New_York";
 const { app, daysUntil } = require("../server");
-const { db, ASSIGNED_MASSES } = require("../db");
+const { db, ASSIGNED_MASSES, getTierForHours } = require("../db");
 
 test("birthdays roll over the year and handle 02-29", () => {
   assert.equal(daysUntil("01-02", "2026-12-27"), 6);
@@ -20,7 +20,27 @@ test("birthdays roll over the year and handle 02-29", () => {
   assert.equal(daysUntil("02-29", "2027-02-28"), 0);
 });
 
-test("legacy guardian columns migrate into parents without losing server data", () => {
+test("seven liturgical tiers promote at the configured thresholds", () => {
+  assert.deepEqual(db.prepare("SELECT name, min_hours, color FROM tiers ORDER BY min_hours").all(), [
+    { name: "Acolyte", min_hours: 0, color: "#94a3b8" },
+    { name: "Torchbearer", min_hours: 10, color: "#38bdf8" },
+    { name: "Credence", min_hours: 22, color: "#2dd4bf" },
+    { name: "Crucifer", min_hours: 35, color: "#34d399" },
+    { name: "Thurifer & Boat-Bearer", min_hours: 50, color: "#f59e0b" },
+    { name: "Mitre / Crosier", min_hours: 65, color: "#c084fc" },
+    { name: "Master of Ceremonies", min_hours: 80, color: "#eab308" }
+  ]);
+  for (const [hours, name] of [
+    [0, "Acolyte"], [9.99, "Acolyte"], [10, "Torchbearer"], [21.99, "Torchbearer"],
+    [22, "Credence"], [34.99, "Credence"], [35, "Crucifer"], [49.99, "Crucifer"],
+    [50, "Thurifer & Boat-Bearer"], [64.99, "Thurifer & Boat-Bearer"],
+    [65, "Mitre / Crosier"], [79.99, "Mitre / Crosier"], [80, "Master of Ceremonies"]
+  ]) {
+    assert.equal(getTierForHours(hours).name, name);
+  }
+});
+
+test("legacy server, service log and tier data migrate without data loss", () => {
   const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), "mona-legacy-"));
   const legacyDb = new Database(path.join(legacyDir, "monaguillo.db"));
   legacyDb.exec(`
@@ -34,6 +54,15 @@ test("legacy guardian columns migrate into parents without losing server data", 
       service_date TEXT NOT NULL, hours REAL NOT NULL, note TEXT NOT NULL,
       source TEXT NOT NULL, request_id TEXT, voided_at TEXT
     );
+    CREATE TABLE tiers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+      min_hours REAL NOT NULL UNIQUE, color TEXT NOT NULL
+    );
+    INSERT INTO tiers (id, name, min_hours, color) VALUES
+      (1, 'Acolyte', 0, '#94a3b8'),
+      (2, 'Torchbearer', 10, '#38bdf8'),
+      (3, 'Thurifer', 25, '#f59e0b'),
+      (4, 'Master of Ceremonies', 50, '#eab308');
     INSERT INTO servers (first_name, last_name, pin, affiliation, assigned_mass, parent_name, parent_phone, parent_birthday)
     VALUES ('Sam', 'Legacy', '4821', 'Legacy group', 'Sunday 10:30 AM', 'Jordan Legacy', '5551234567', '04-12');
     INSERT INTO service_logs (server_id, punched_at, service_date, hours, note, source)
@@ -44,8 +73,9 @@ test("legacy guardian columns migrate into parents without losing server data", 
     "const {db}=require('./db');" +
     "const s=db.prepare('SELECT first_name,pin,parent_id,affiliation,assigned_mass,is_mentor FROM servers').get();" +
     "s.service_logs=db.prepare('SELECT COUNT(*) AS n FROM service_logs').get().n;" +
+    "const tiers=db.prepare('SELECT id,name,min_hours,color FROM tiers ORDER BY min_hours').all();" +
     "const p=db.prepare('SELECT name,phone,birthday FROM parents WHERE id=?').get(s.parent_id);" +
-    "console.log(JSON.stringify({server:s,parent:p}));"
+    "console.log(JSON.stringify({server:s,parent:p,tiers}));"
   ], {
     cwd: path.resolve(__dirname, ".."),
     env: { ...process.env, DATA_DIR: legacyDir },
@@ -65,7 +95,16 @@ test("legacy guardian columns migrate into parents without losing server data", 
       first_name: "Sam", pin: "4821", parent_id: 1, affiliation: "Legacy group",
       assigned_mass: "", is_mentor: 0, service_logs: 1
     },
-    parent: { name: "Jordan Legacy", phone: "5551234567", birthday: "04-12" }
+    parent: { name: "Jordan Legacy", phone: "5551234567", birthday: "04-12" },
+    tiers: [
+      { id: 1, name: "Acolyte", min_hours: 0, color: "#94a3b8" },
+      { id: 2, name: "Torchbearer", min_hours: 10, color: "#38bdf8" },
+      { id: 5, name: "Credence", min_hours: 22, color: "#2dd4bf" },
+      { id: 6, name: "Crucifer", min_hours: 35, color: "#34d399" },
+      { id: 3, name: "Thurifer & Boat-Bearer", min_hours: 50, color: "#f59e0b" },
+      { id: 7, name: "Mitre / Crosier", min_hours: 65, color: "#c084fc" },
+      { id: 4, name: "Master of Ceremonies", min_hours: 80, color: "#eab308" }
+    ]
   });
 });
 
@@ -202,7 +241,12 @@ test("end to end", async (t) => {
   assert.ok(db.prepare("SELECT 1 FROM parents WHERE phone=?").get("3055550100"));
 
   for (const page of ["/", "/kiosk", "/admin", "/healthz"]) assert.equal((await call(page)).status, 200);
-  assert.match((await call("/kiosk")).data, /Parish time: America\/New_York/);
+  const kioskPage = (await call("/kiosk")).data;
+  assert.match(kioskPage, /Parish time: America\/New_York/);
+  assert.match(kioskPage, /className:"badge tier-badge"/);
+  const kioskScript = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(kioskPage)?.[1];
+  assert.ok(kioskScript);
+  assert.doesNotThrow(() => new vm.Script(kioskScript));
   const adminPage = (await call("/admin")).data;
   assert.doesNotMatch(adminPage, /affiliation/i);
   assert.match(adminPage, /Mentor \/ Off Leaderboard/);

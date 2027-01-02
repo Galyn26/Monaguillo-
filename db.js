@@ -32,6 +32,15 @@ const ASSIGNED_MASSES = [
   "Sunday 6:00 PM (Spanish)",
   "Sunday 7:30 PM (Portuguese)"
 ];
+const TIER_DEFINITIONS = [
+  { name: "Acolyte", min_hours: 0, color: "#94a3b8" },
+  { name: "Torchbearer", min_hours: 10, color: "#38bdf8" },
+  { name: "Credence", min_hours: 22, color: "#2dd4bf" },
+  { name: "Crucifer", min_hours: 35, color: "#34d399" },
+  { name: "Thurifer & Boat-Bearer", min_hours: 50, color: "#f59e0b" },
+  { name: "Mitre / Crosier", min_hours: 65, color: "#c084fc" },
+  { name: "Master of Ceremonies", min_hours: 80, color: "#eab308" }
+];
 
 db.transaction(() => {
   db.exec(`
@@ -119,14 +128,32 @@ db.transaction(() => {
     `);
   }
 
-  if (db.prepare("SELECT COUNT(*) AS n FROM tiers").get().n === 0) {
-    const add = db.prepare("INSERT INTO tiers (name, min_hours, color) VALUES (?,?,?)");
-    add.run("Acolyte", 0, "#94a3b8");
-    add.run("Torchbearer", 10, "#38bdf8");
-    add.run("Thurifer", 25, "#f59e0b");
-    add.run("Master of Ceremonies", 50, "#eab308");
+  const oldTiers = db.prepare("SELECT id, name FROM tiers").all();
+  const oldTierIds = new Set();
+  const staged = db.prepare("UPDATE tiers SET name=?, min_hours=? WHERE id=?");
+  for (const tier of oldTiers) {
+    staged.run(`__tier_migration_${tier.id}`, -1000000 - tier.id, tier.id);
   }
-  if (db.pragma("user_version", { simple: true }) < 3) db.pragma("user_version = 3");
+  const usedTierIds = new Set();
+  const targetTierIds = new Set();
+  const updateTier = db.prepare("UPDATE tiers SET name=?, min_hours=?, color=? WHERE id=?");
+  const insertTier = db.prepare("INSERT INTO tiers (name, min_hours, color) VALUES (?,?,?)");
+  for (const definition of TIER_DEFINITIONS) {
+    const aliases = definition.name === "Thurifer & Boat-Bearer" ? ["Thurifer"] : [];
+    const existing = oldTiers.find((tier) =>
+      !usedTierIds.has(tier.id) && (tier.name === definition.name || aliases.includes(tier.name)));
+    if (existing) {
+      usedTierIds.add(existing.id);
+      targetTierIds.add(existing.id);
+      updateTier.run(definition.name, definition.min_hours, definition.color, existing.id);
+    } else {
+      targetTierIds.add(insertTier.run(definition.name, definition.min_hours, definition.color).lastInsertRowid);
+    }
+  }
+  db.prepare(`DELETE FROM tiers WHERE id NOT IN (${[...targetTierIds].map(() => "?").join(",")})`)
+    .run(...targetTierIds);
+  // Server tiers are derived from service_logs, so no server or log rows need rewriting.
+  if (db.pragma("user_version", { simple: true }) < 4) db.pragma("user_version = 4");
 }).immediate();
 
 const tierQuery = db.prepare("SELECT name, min_hours, color FROM tiers ORDER BY min_hours DESC");

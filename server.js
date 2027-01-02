@@ -733,7 +733,8 @@ tbody tr:hover td{background:rgba(212,175,99,.045)}
 /* Badges & Notes */
 .badge{
   display:inline-block;padding:3px 10px;border-radius:999px;color:#140f0b;
-  font-weight:700;font-size:.72rem;letter-spacing:.03em;box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+  font-weight:700;font-size:.68rem;letter-spacing:.03em;white-space:nowrap;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
 }
 .adult-badge{margin-left:7px;background:#e3be72}
 .timezone-badge{display:inline-block;padding:5px 10px;border:1px solid var(--brass-line-soft);border-radius:999px;margin:0 0 10px}
@@ -1105,6 +1106,14 @@ function clearStatus(){clearTimeout(statusTimer);$("status").textContent="";$("s
 // The status timer never touches the PIN, so it cannot erase the next server's typing.
 function show(msg,cls,state,undoable){clearStatus();$("status").textContent=msg;$("status").className=cls;pose(state);
   $("undo").hidden=!undoable;statusTimer=setTimeout(clearStatus,undoable?8000:5000);}
+function showPunch(d){
+  clearStatus();
+  const badge=h("span",{className:"badge tier-badge",textContent:d.tier.name});
+  badge.style.background=d.tier.color;
+  $("status").append(document.createTextNode("Welcome, "+d.server.first_name+"! +1.0 hr ("+d.totalHours+"h, "),badge,
+    document.createTextNode(")"+(d.server.assigned_mass?" · Assigned Mass: "+d.server.assigned_mass:"")));
+  $("status").className="success";pose("celebrate");$("undo").hidden=false;statusTimer=setTimeout(clearStatus,8000);
+}
 function needPair(){$("pair").hidden=false;$("main").hidden=true;}
 function press(d,btnEl){
   if(busy)return;
@@ -1124,8 +1133,7 @@ async function submit(){
     const d=await api("/api/punch","POST",item);
     lastId=item.request_id;
     playSound("celebrate");
-    show("Welcome, "+d.server.first_name+"! +1.0 hr ("+d.totalHours+"h, "+d.tier.name+")"+
-      (d.server.assigned_mass?" · Assigned Mass: "+d.server.assigned_mass:""),"success","celebrate",true);
+    showPunch(d);
   }catch(e){
     if(e.status===401){playSound("error");needPair();show("Pair this device first.","error","shake");}
     else if(!e.status||e.status>=500){playSound("error");writeQueue([...readQueue(),{...item,queued_at:at}]);
