@@ -23,6 +23,16 @@ db.pragma("synchronous = FULL"); // survive a breaker flip
 db.pragma("foreign_keys = ON");
 db.pragma("busy_timeout = 5000");
 
+const ASSIGNED_MASSES = [
+  "Saturday 5:00 PM (English)",
+  "Sunday 7:30 AM (English)",
+  "Sunday 9:00 AM (Spanish)",
+  "Sunday 11:00 AM (English)",
+  "Sunday 1:00 PM (Spanish)",
+  "Sunday 6:00 PM (Spanish)",
+  "Sunday 7:30 PM (Portuguese)"
+];
+
 db.transaction(() => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS parents (
@@ -41,6 +51,7 @@ db.transaction(() => {
       birthday TEXT,                       -- MM-DD
       parent_id INTEGER REFERENCES parents(id) ON DELETE SET NULL,
       public_ok INTEGER NOT NULL DEFAULT 0 CHECK (public_ok IN (0,1)),
+      is_mentor INTEGER NOT NULL DEFAULT 0 CHECK (is_mentor IN (0,1)),
       active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))
     );
 
@@ -81,10 +92,15 @@ db.transaction(() => {
   addColumn("servers", "birthday", "TEXT");
   addColumn("servers", "parent_id", "INTEGER REFERENCES parents(id) ON DELETE SET NULL");
   addColumn("servers", "public_ok", "INTEGER NOT NULL DEFAULT 0 CHECK (public_ok IN (0,1))");
+  addColumn("servers", "is_mentor", "INTEGER NOT NULL DEFAULT 0 CHECK (is_mentor IN (0,1))");
   addColumn("servers", "active", "INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))");
-  addColumn("servers", "affiliation", "TEXT NOT NULL DEFAULT ''");
   addColumn("servers", "is_adult", "INTEGER NOT NULL DEFAULT 0 CHECK (is_adult IN (0,1))");
   addColumn("servers", "assigned_mass", "TEXT NOT NULL DEFAULT ''");
+  db.prepare(
+    `UPDATE servers SET assigned_mass = CASE
+       WHEN trim(COALESCE(assigned_mass, '')) IN (${ASSIGNED_MASSES.map(() => "?").join(",")})
+       THEN trim(assigned_mass) ELSE '' END`
+  ).run(...ASSIGNED_MASSES);
   addColumn("servers", "adult_phone", "TEXT");
   addColumn("servers", "adult_email", "TEXT");
   addColumn("servers", "adult_acknowledged", "INTEGER NOT NULL DEFAULT 0 CHECK (adult_acknowledged IN (0,1))");
@@ -137,4 +153,4 @@ async function backupNow() {
   return file;
 }
 
-module.exports = { db, getTierForHours, audit, backupNow, DATA_DIR, DB_FILE };
+module.exports = { db, getTierForHours, audit, backupNow, DATA_DIR, DB_FILE, ASSIGNED_MASSES };

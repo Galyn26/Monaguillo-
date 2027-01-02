@@ -12,7 +12,7 @@ process.env.KIOSK_KEY = "test-kiosk-key-123456";
 process.env.ADMIN_PASS = "test-admin-pass";
 process.env.PARISH_TZ = "America/New_York";
 const { app, daysUntil } = require("../server");
-const { db } = require("../db");
+const { db, ASSIGNED_MASSES } = require("../db");
 
 test("birthdays roll over the year and handle 02-29", () => {
   assert.equal(daysUntil("01-02", "2026-12-27"), 6);
@@ -26,15 +26,24 @@ test("legacy guardian columns migrate into parents without losing server data", 
   legacyDb.exec(`
     CREATE TABLE servers (
       id INTEGER PRIMARY KEY, first_name TEXT NOT NULL, last_name TEXT NOT NULL,
-      pin TEXT NOT NULL UNIQUE, parent_name TEXT, parent_phone TEXT, parent_birthday TEXT
+      pin TEXT NOT NULL UNIQUE, affiliation TEXT, assigned_mass TEXT NOT NULL DEFAULT '',
+      parent_name TEXT, parent_phone TEXT, parent_birthday TEXT
     );
-    INSERT INTO servers (first_name, last_name, pin, parent_name, parent_phone, parent_birthday)
-    VALUES ('Sam', 'Legacy', '4821', 'Jordan Legacy', '5551234567', '04-12');
+    CREATE TABLE service_logs (
+      id INTEGER PRIMARY KEY, server_id INTEGER NOT NULL, punched_at TEXT NOT NULL,
+      service_date TEXT NOT NULL, hours REAL NOT NULL, note TEXT NOT NULL,
+      source TEXT NOT NULL, request_id TEXT, voided_at TEXT
+    );
+    INSERT INTO servers (first_name, last_name, pin, affiliation, assigned_mass, parent_name, parent_phone, parent_birthday)
+    VALUES ('Sam', 'Legacy', '4821', 'Legacy group', 'Sunday 10:30 AM', 'Jordan Legacy', '5551234567', '04-12');
+    INSERT INTO service_logs (server_id, punched_at, service_date, hours, note, source)
+    VALUES (1, '2026-01-01T12:00:00.000Z', '2026-01-01', 1, 'Legacy punch', 'kiosk');
   `);
   legacyDb.close();
   const migrated = execFileSync(process.execPath, ["-e",
     "const {db}=require('./db');" +
-    "const s=db.prepare('SELECT first_name,pin,parent_id FROM servers').get();" +
+    "const s=db.prepare('SELECT first_name,pin,parent_id,affiliation,assigned_mass,is_mentor FROM servers').get();" +
+    "s.service_logs=db.prepare('SELECT COUNT(*) AS n FROM service_logs').get().n;" +
     "const p=db.prepare('SELECT name,phone,birthday FROM parents WHERE id=?').get(s.parent_id);" +
     "console.log(JSON.stringify({server:s,parent:p}));"
   ], {
@@ -42,8 +51,20 @@ test("legacy guardian columns migrate into parents without losing server data", 
     env: { ...process.env, DATA_DIR: legacyDir },
     encoding: "utf8"
   });
+  assert.deepEqual(ASSIGNED_MASSES, [
+    "Saturday 5:00 PM (English)",
+    "Sunday 7:30 AM (English)",
+    "Sunday 9:00 AM (Spanish)",
+    "Sunday 11:00 AM (English)",
+    "Sunday 1:00 PM (Spanish)",
+    "Sunday 6:00 PM (Spanish)",
+    "Sunday 7:30 PM (Portuguese)"
+  ]);
   assert.deepEqual(JSON.parse(migrated.trim()), {
-    server: { first_name: "Sam", pin: "4821", parent_id: 1 },
+    server: {
+      first_name: "Sam", pin: "4821", parent_id: 1, affiliation: "Legacy group",
+      assigned_mass: "", is_mentor: 0, service_logs: 1
+    },
     parent: { name: "Jordan Legacy", phone: "5551234567", birthday: "04-12" }
   });
 });
@@ -79,10 +100,13 @@ test("end to end", async (t) => {
 
   const kid = {
     first_name: "=Mateo", last_name: "Ruiz", pin: "4821", parent_name: "Lucia Ruiz",
-    parent_phone: "(305) 555-0100", affiliation: "School", assigned_mass: "Sunday 10:30 AM"
+    parent_phone: "(305) 555-0100", assigned_mass: "Saturday 5:00 PM (English)", is_mentor: true
   };
   const added = await call("/api/admin/servers", "POST", kid);
   assert.equal(added.status, 200);
+  assert.equal((await call("/api/admin/servers", "POST", {
+    ...kid, pin: "5393", assigned_mass: "Sunday 10:30 AM"
+  })).status, 400);
   assert.equal((await call("/api/admin/servers", "POST", kid)).status, 409);
   assert.equal((await call("/api/admin/servers", "POST", { ...kid, pin: "1111" })).status, 400);
   assert.equal((await call("/api/admin/servers", "POST", {
@@ -99,7 +123,7 @@ test("end to end", async (t) => {
   const adult = await call("/api/admin/servers", "POST", {
     first_name: "Alex", last_name: "Torres", pin: "6392", is_adult: true,
     adult_phone: "2025550198", adult_email: "alex@example.com",
-    adult_acknowledged: true, affiliation: "Parishioner", assigned_mass: "Sunday 8:00 AM"
+    adult_acknowledged: true, assigned_mass: "Sunday 9:00 AM (Spanish)"
   });
   assert.equal(adult.status, 200);
   assert.equal((await call("/api/board")).data.leaderboard.length, 0); // no consent yet
@@ -116,8 +140,9 @@ test("end to end", async (t) => {
   assert.ok(withLog.data.logs.some((entry) => entry.id === log.data.id));
   assert.equal(withLog.data.servers.find((server) => server.id === sid).total_hours, 3.5);
   const youthRecord = withLog.data.servers.find((server) => server.id === sid);
-  assert.equal(youthRecord.affiliation, "School");
-  assert.equal(youthRecord.assigned_mass, "Sunday 10:30 AM");
+  assert.equal(youthRecord.is_mentor, 1);
+  assert.equal(youthRecord.assigned_mass, "Saturday 5:00 PM (English)");
+  assert.equal(Object.hasOwn(youthRecord, "affiliation"), false);
   assert.equal(youthRecord.is_adult, 0);
   assert.match(withLog.data.logs.find((entry) => entry.id === log.data.id).local_time, /\b(?:EST|EDT)\b/);
   assert.equal(withLog.data.timezone, "America/New_York");
@@ -138,7 +163,8 @@ test("end to end", async (t) => {
   const first = { pin: "4821", request_id: id("a") };
   const firstPunch = await call("/api/punch", "POST", first);
   assert.equal(firstPunch.status, 200);
-  assert.equal(firstPunch.data.server.assigned_mass, "Sunday 10:30 AM");
+  assert.equal(firstPunch.data.server.assigned_mass, "Saturday 5:00 PM (English)");
+  assert.equal(firstPunch.data.tier.name, "Master of Ceremonies");
   assert.equal((await call("/api/punch", "POST", first)).data.totalHours, 1); // retry is safe
   assert.equal((await call("/api/punch", "POST", { pin: "4821", request_id: id("b") })).status, 409);
   const early = new Date(Date.now() - 90 * 60e3).toISOString();
@@ -154,15 +180,19 @@ test("end to end", async (t) => {
   assert.match(csv, /\b(?:EST|EDT)\b/);
 
   assert.equal((await call(`/api/admin/servers/${sid}`, "PUT", {
-    ...kid, affiliation: "Youth Group", assigned_mass: "Flexible / Sub", public_ok: true
+    ...kid, assigned_mass: "Sunday 11:00 AM (English)", public_ok: true
   })).status, 200);
   const editedRoster = await call("/api/admin/overview");
   const editedYouth = editedRoster.data.servers.find((server) => server.id === sid);
-  assert.equal(editedYouth.affiliation, "Youth Group");
-  assert.equal(editedYouth.assigned_mass, "Flexible / Sub");
+  assert.equal(editedYouth.is_mentor, 1);
+  assert.equal(editedYouth.assigned_mass, "Sunday 11:00 AM (English)");
+  assert.equal((await call("/api/board")).data.leaderboard.length, 0);
   const adultRoster = editedRoster.data.servers.find((server) => server.id === adult.data.id);
   assert.equal(adultRoster.is_adult, 1);
   assert.equal(adultRoster.adult_acknowledged, 1);
+  assert.equal((await call(`/api/admin/servers/${sid}`, "PUT", {
+    ...kid, assigned_mass: "Sunday 11:00 AM (English)", is_mentor: false, public_ok: true
+  })).status, 200);
   assert.equal((await call("/api/board")).data.leaderboard[0].name, "=Mateo R.");
   const reset = await call(`/api/admin/servers/${sid}/reset-pin`, "POST", {});
   assert.match(reset.data.pin, /^\d{4}$/);
@@ -174,8 +204,13 @@ test("end to end", async (t) => {
   for (const page of ["/", "/kiosk", "/admin", "/healthz"]) assert.equal((await call(page)).status, 200);
   assert.match((await call("/kiosk")).data, /Parish time: America\/New_York/);
   const adminPage = (await call("/admin")).data;
-  assert.match(adminPage, />Affiliation</);
+  assert.doesNotMatch(adminPage, /affiliation/i);
+  assert.match(adminPage, /Mentor \/ Off Leaderboard/);
   assert.match(adminPage, /Assigned Mass/);
+  for (const mass of ASSIGNED_MASSES) {
+    assert.ok(adminPage.includes(`<option value="${mass}">${mass}</option>`));
+  }
+  assert.match(adminPage, /massFilter/);
   assert.match(adminPage, /18\+ Adult/);
   const adminScript = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(adminPage)?.[1];
   assert.ok(adminScript);
